@@ -25,16 +25,16 @@ chooses the next step, but every address, tick and approval is made by you, in a
 python -m chaperone run examples/deliveries
 ```
 
-Before anything runs, the terminal lists the five rules, each with the exceptions written for this project: type `1`
-at each, then a name for the record. Then open the address it prints. The page lists five workflows, each with a
-Start button. To see each part:
+Open the address it prints. Press *Continue to Approve*, then *Continue to Run*: the project's twelve exceptions
+cover every possible violation, so step 3 asks nothing. On the step Run, *Workflow* lists five workflows: choose one
+and press *Run*. What a workflow shows and asks is above the drawing. To see each part:
 
-1. **Start `assistant`**, the conversation. In `demo` the LLM is a script: whatever you type, it searches the mail
+1. **Run `assistant`**, the conversation. In `demo` the LLM is a script: whatever you type, it searches the mail
    for senders, then opens the box for addresses, then finishes. Tick the senders it found; type any address in the
    box.
-2. **Start `discover_links`.** It reads the notices and offers the form of tracking link it found in them,
+2. **Run `discover_links`.** It reads the notices and offers the form of tracking link it found in them,
    `https://www.ups.example/track?tracknum=<tracking number>`, "in mail from ups.example". Tick it to approve it.
-3. **Start `update_calendar`.** The conversation shows each notice as it is read:
+3. **Run `update_calendar`.** The conversation shows each notice as it is read:
    - the first, scheduled for 11/12 between 1:15 and 5:15 PM, shipped from Example Outfitters: an entry is written;
    - the second, "delayed", gives no date: it is set aside, for you to review in `assistant`;
    - the third, a sale, is not a delivery: nothing is written;

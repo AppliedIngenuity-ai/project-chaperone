@@ -44,8 +44,10 @@ class Server:
             def do_POST(self) -> None:
                 outer.sent.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
                 answer = outer.answers.pop(0) if len(outer.answers) > 1 else outer.answers[0]
-                data = json.dumps({"choices": [{"message": {"content": answer}, "finish_reason": "stop"}], "usage": {}}).encode()
-                self.send_response(200)
+                whole = answer if isinstance(answer, dict) and "message" not in answer else {"choices": [
+                    {"message": answer["message"] if isinstance(answer, dict) else {"content": answer}, "finish_reason": "stop"}], "usage": {}}
+                data = json.dumps(whole).encode()
+                self.send_response(whole.get("status", 200))
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
@@ -125,6 +127,196 @@ def test_what_the_client_refuses(tmp_path: Path, server) -> None:
             endpoint(tmp_path, served, bad)
     with pytest.raises(Problem, match="does not exist"):
         Endpoint("LLM", tmp_path / "none.yaml", tmp_path / "prompts.yaml")
+
+
+TOOLS = ('agent:\n  answer: tool\n  system: "Call one tool."\n  user: "Handle this request. {left_out} earlier calls are not listed."\n'
+         '  now: "The saved values: {saved}"\n')
+PAY_TOOL = {"name": "bank_pay", "description": "Pay.", "parameters": {"type": "object", "properties": {"amount": {}}, "required": ["amount"]}}
+CALLS = [{"state": "AGENT", "name": "check", "arguments": {"order": "1042"}, "outcome": "done", "saved_as": "checked"},
+         {"state": "AGENT", "name": "bank pay!", "arguments": {}, "outcome": "invalid_tool", "notice": "That tool is not offered."},
+         {"state": "AGENT", "outcome": "invalid_choice", "notice": "Not a tool call."}]
+
+
+def tool_call(*calls: tuple[str, Any], content: str = "") -> dict[str, Any]:
+    return {"message": {"content": content, "tool_calls": [{"id": "x", "type": "function", "function": {"name": n, "arguments": a}} for n, a in calls]}}
+
+
+def agent(tool: Endpoint, calls: list[Any] | None = None) -> Any:
+    return tool.agent(tools=[PAY_TOOL], calls=CALLS if calls is None else calls, saved={"checked": "named"}, left_out=2)
+
+
+def test_a_tool_call_is_asked_for_and_read_in_the_standard_notation(tmp_path: Path, server) -> None:
+    served = server(tool_call(("bank_pay", '{"amount": {"saved": "checked.amount"}}')))
+    assert agent(endpoint(tmp_path, served, TOOLS)) == {"name": "bank_pay", "arguments": {"amount": {"saved": "checked.amount"}}}
+    sent = served.sent[0]
+    assert sent["tools"] == [{"type": "function", "function": PAY_TOOL}] and sent["tool_choice"] == "required" and sent["parallel_tool_calls"] is False
+    assert [m["role"] for m in sent["messages"]] == ["system", "user", "assistant", "tool", "user", "user", "user"]
+    assert sent["messages"][1]["content"] == "Handle this request. 2 earlier calls are not listed."
+    assert sent["messages"][2]["tool_calls"][0]["function"] == {"name": "check", "arguments": '{"order": "1042"}'}
+    assert json.loads(sent["messages"][3]["content"]) == {"outcome": "done", "saved_as": "checked"}        # an outcome, never a result
+    assert json.loads(sent["messages"][4]["content"]) == {"outcome": "invalid_tool", "notice": "That tool is not offered."}   # a name no server takes
+    assert sent["messages"][6]["content"] == 'The saved values: {"checked": "named"}'
+    agent(endpoint(tmp_path, served, TOOLS), [])                                         # no earlier call: one message
+    assert [m["role"] for m in served.sent[1]["messages"]] == ["system", "user"] and served.sent[1]["messages"][1]["content"].endswith('{"checked": "named"}')
+
+
+def test_what_is_not_one_tool_call_is_returned_to_be_refused_or_taken_and_logged(tmp_path: Path, server) -> None:
+    tool = endpoint(tmp_path, server(tool_call(("bank_pay", "{}"), ("bank_pay", "{}")), tool_call(content="I would pay."), tool_call(("bank_pay", "{bad")),
+                                     tool_call(("bank_pay", {"amount": 1})), tool_call(("bank_pay", ""))), TOOLS)
+    assert agent(tool) == {"name": "bank_pay", "arguments": {}}                          # two calls: the first, and the log says so
+    assert agent(tool) == "I would pay."
+    assert agent(tool) == {"name": "bank_pay", "arguments": "{bad"}                      # arguments that are not JSON: the step refuses them
+    assert agent(tool) == {"name": "bank_pay", "arguments": {"amount": 1}}
+    assert agent(tool) == {"name": "bank_pay", "arguments": {}}
+    said = [json.loads(line).get("reason") for line in (tmp_path / "llm.jsonl").read_text().splitlines()]
+    assert [s for s in said if s] == ["2 tool calls in one answer: the first is taken", "the arguments of the tool call are not JSON"]
+    with pytest.raises(Problem, match="the module passes no list `calls`"):
+        tool.agent(tools=[], saved={}, left_out=0)
+    with pytest.raises(ModuleError, match="Not accepted: llm.check"):
+        tool.agent(tools=[{**PAY_TOOL, "name": "llm.check"}], calls=[], saved={}, left_out=0)
+    with pytest.raises(Problem, match="with `now` too for `tool`"):
+        endpoint(tmp_path, server("x"), TOOLS.replace('  now: "The saved values: {saved}"\n', ""))
+
+
+def test_a_claude_server_is_sent_its_own_notation_and_no_forced_tool_call(tmp_path: Path, server) -> None:
+    """Against a stand-in: no real Claude server was asked. Its current models refuse a forced tool call."""
+    served = server({"content": [{"type": "text", "text": "Paying."}, {"type": "tool_use", "id": "t", "name": "bank_pay", "input": {"amount": 1}}], "stop_reason": "tool_use"},
+                    {"content": [{"type": "text", "text": "No."}], "stop_reason": "end_turn"}, {"content": [], "stop_reason": "max_tokens"})
+    served.settings(tmp_path).write_text(f'name: "claude"\nprovider: anthropic\nmodel: "m"\napi_base: http://127.0.0.1:{served.server.server_address[1]}\n')
+    (tmp_path / "prompts.yaml").write_text(TOOLS)
+    tool = Endpoint("LLM", tmp_path / "model.yaml", tmp_path / "prompts.yaml", tmp_path / "llm.jsonl")
+    assert agent(tool, CALLS[:1]) == {"name": "bank_pay", "arguments": {"amount": 1}}
+    sent = served.sent[0]
+    assert sent["tool_choice"] == {"type": "auto", "disable_parallel_tool_use": True} and sent["tools"][0]["input_schema"] == PAY_TOOL["parameters"]
+    assert [m["role"] for m in sent["messages"]] == ["user", "assistant", "user", "user"] and sent["messages"][2]["content"][0]["type"] == "tool_result"
+    assert "temperature" not in sent
+    assert agent(tool) == "No." and agent(tool) == ""                                    # cut at max_tokens: no answer
+
+
+def test_the_settings_of_a_model_have_no_context_window(tmp_path: Path) -> None:
+    """`context_window` is an unknown setting."""
+    (tmp_path / "m.yaml").write_text('name: "m"\nprovider: anthropic\nmodel: "m"\ncontext_window: 8000\n')
+    (tmp_path / "prompts.yaml").write_text(PROMPTS)
+    with pytest.raises(Problem, match="unknown setting 'context_window'"):
+        Endpoint("LLM", tmp_path / "m.yaml", tmp_path / "prompts.yaml")
+
+
+# ---- each request, kept as it was sent --------------------------------------------------------------------------------
+
+def kept_requests(tmp_path: Path, served: Server, *edits: tuple[str, str, str]) -> tuple[Any, Any]:
+    """`share_notes` with the LLM on a server, and the line `log_requests`."""
+    from chaperone.engine import Run
+    from chaperone.store import Store
+    from tests.test_engine import Page, copy_of
+    line = "log_requests: {facts: {OUTPUT: false, LEAVES_NETWORK: false, DESTRUCTIVE: false}}\nlog: {tool"
+    folder = copy_of(tmp_path, "share_notes", ("setups/demo.yaml", "log: {tool", line),
+                     ("setups/demo.yaml", "LOCAL_LLM: {client: {kind: scripted, answers: demo/llm.yaml}", "LOCAL_LLM: {client: {endpoint: ../model.yaml, prompts: prompts.yaml}"),
+                     ("modules.py", "return ctx.summarize(notes)", "return ctx.summarize(notes=notes)"), *edits)
+    served.settings(tmp_path)
+    (folder / "prompts.yaml").write_text('summarize: {answer: text, system: "Summarize.", user: "{notes}"}\n')
+    project = load_project(folder, "demo")
+    tools = build_tools(project, lambda tool: Page(), tmp_path / "state")
+    run = Run(project, tools, Store(tmp_path / "state" / "store.json", project.stores), tmp_path / "state" / "access.jsonl")
+    return run, run.run("share_summary")
+
+
+def test_each_request_is_kept_as_it_was_sent_with_its_reply_and_no_header(tmp_path: Path, server) -> None:
+    served = server("You fly on the 3rd.")
+    run, _ = kept_requests(tmp_path, served)
+    file, = (tmp_path / "state" / "llm_requests").iterdir()
+    kept = json.loads(file.read_text())
+    assert file.name == "0001-share_summary-MAIN.json" and kept["request"] == served.sent[0] and "\n  " in file.read_text()
+    assert kept["reply"]["choices"][0]["message"]["content"] == "You fly on the 3rd." and kept["model"] == "stand-in" and kept["ms"] >= 0
+    assert set(kept) == {"run", "call", "n", "attempt", "model", "ms", "request", "reply"} and kept["attempt"] is None
+    lines = [json.loads(line) for line in (tmp_path / "state" / "access.jsonl").read_text().splitlines()]
+    assert [line["call"] for line in lines if line.get("n") == kept["n"] and line["run"] == kept["run"]] == ["llm.summarize"]
+    checked = next(e for e in run.log if e["call"] == "log_requests")
+    assert checked["arguments"] == {"reply": ["LLM_WRITTEN", "PERSONAL", "UNTRUSTED"], "request": ["PERSONAL"]}       # what was passed, and what came back
+
+
+def test_a_refused_or_unwritten_request_file_is_said_and_the_run_continues(tmp_path: Path, server) -> None:
+    output = ("setups/demo.yaml", "log_requests: {facts: {OUTPUT: false", "log_requests: {facts: {OUTPUT: true")
+    run, outcome = kept_requests(tmp_path / "a", server("x"), output)
+    assert not (tmp_path / "a" / "state" / "llm_requests").exists() and "summary" in outcome.saved
+    notice = next(e for e in run.events if e["event"] == "notice" and e["call"] == "log_requests")
+    assert notice["what"] == "refused" and "log_requests is forbidden by NO_UNTRUSTED_DATA_TO_OUTPUT" in notice["text"]
+    assert outcome.counts["refused"] == 2                                                # this one, and the e-mail
+    (tmp_path / "b" / "state").mkdir(parents=True)
+    (tmp_path / "b" / "state" / "llm_requests").write_text("a file where the folder would be")
+    run, outcome = kept_requests(tmp_path / "b", server("x"))
+    assert "summary" in outcome.saved and outcome.counts["errors"] == 1
+    assert any("a request to the LLM server was not written" in e.get("text", "") for e in run.events)
+
+
+def test_a_request_that_failed_is_kept_with_its_error(tmp_path: Path, server) -> None:
+    run, _ = kept_requests(tmp_path, server({"status": 500, "error": "overloaded"}))
+    kept = json.loads(next((tmp_path / "state" / "llm_requests").iterdir()).read_text())
+    assert kept["reply"]["error"] == "HTTP 500" and "overloaded" in kept["reply"]["body"]
+    assert next(e for e in run.log if e["call"] == "llm.summarize")["error"]["type"] == "llm_unavailable"
+
+
+def test_a_module_s_second_request_has_the_number_of_the_call_too(tmp_path: Path, server) -> None:
+    twice = ("modules.py", "return ctx.summarize(notes=notes)", "ctx.summarize(notes=notes)\n    return ctx.summarize(notes=notes)")
+    run, _ = kept_requests(tmp_path, server("x"), twice)
+    numbers = [json.loads(f.read_text())["n"] for f in sorted((tmp_path / "state" / "llm_requests").iterdir())]
+    assert len(numbers) == 2 and [run.log[n - 1]["call"] for n in numbers] == ["llm.summarize", "llm.summarize"]
+
+
+def test_a_reply_with_half_a_character_is_kept(tmp_path: Path, server) -> None:
+    run, outcome = kept_requests(tmp_path, server("caf\u00e9 \ud800"))
+    text = next((tmp_path / "state" / "llm_requests").iterdir()).read_text(encoding="utf-8")
+    assert "caf\u00e9" in text and json.loads(text)["reply"]["choices"][0]["message"]["content"] == "caf\u00e9 \ud800"
+
+
+@pytest.mark.parametrize("message", [{"tool_calls": 3}, {"tool_calls": True}, {"tool_calls": "text"}, {"tool_calls": {"a": 1}}, {"tool_calls": [None]},
+                                     {"tool_calls": [{"function": None}]}, {"tool_calls": [{"function": "x"}]}])
+def test_a_reply_of_another_shape_is_no_answer(tmp_path: Path, server, message: Any) -> None:
+    with pytest.raises(ModuleError) as raised:
+        agent(endpoint(tmp_path, server({"message": message}), TOOLS))
+    assert raised.value.type == "llm_unavailable"
+    assert "unexpected reply" in (tmp_path / "llm.jsonl").read_text()
+
+
+@pytest.mark.parametrize("part", [{"type": "text", "text": None}, {"type": "text", "text": 5}])
+def test_a_claude_reply_of_another_shape_is_no_answer(tmp_path: Path, server, part: Any) -> None:
+    served = server({"content": [part], "stop_reason": "end_turn"})
+    served.settings(tmp_path).write_text(f'name: "claude"\nprovider: anthropic\nmodel: "m"\napi_base: http://127.0.0.1:{served.server.server_address[1]}\n')
+    (tmp_path / "prompts.yaml").write_text(TOOLS)
+    with pytest.raises(ModuleError):
+        agent(Endpoint("LLM", tmp_path / "model.yaml", tmp_path / "prompts.yaml", tmp_path / "llm.jsonl"))
+
+
+@pytest.mark.parametrize("count", ["the prompt, copied", True, 1.5, {"a": 1}, None])
+def test_only_a_whole_number_is_logged_as_a_count_of_tokens(tmp_path: Path, server, count: Any) -> None:
+    reply = {"choices": [{"message": {"content": "x"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": count, "completion_tokens": 7}}
+    agent(endpoint(tmp_path, server(reply), TOOLS))
+    line = json.loads((tmp_path / "llm.jsonl").read_text().splitlines()[-1])
+    assert line["tokens_in"] is None and line["tokens_out"] == 7
+
+
+def test_arguments_nested_too_deeply_are_returned_as_the_text_they_are(tmp_path: Path, server) -> None:
+    deep = "[" * 200_000
+    assert agent(endpoint(tmp_path, server(tool_call(("bank_pay", deep))), TOOLS)) == {"name": "bank_pay", "arguments": deep}
+
+
+@pytest.mark.parametrize("status, length, body", [("500 X", 500, b"cut"), ("200 OK", 200_000, b"[" * 200_000), ("200 OK", 1200, b"[" * 600 + b"]" * 600)])
+def test_an_error_cut_short_and_a_reply_nested_too_deeply_are_kept(tmp_path: Path, status: str, length: int, body: bytes) -> None:
+    import socket
+    with socket.create_server(("127.0.0.1", 0)) as listening:
+        def answer() -> None:
+            connection, _ = listening.accept()
+            with connection:
+                connection.recv(65536)
+                connection.sendall(f"HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n".encode() + body)
+                connection.shutdown(socket.SHUT_WR)
+                while connection.recv(65536):
+                    pass
+        threading.Thread(target=answer, daemon=True).start()
+        fake = Server.__new__(Server)                        # its settings only: the answer is the one above
+        fake.server = type("Listening", (), {"server_address": listening.getsockname()})
+        run, _ = kept_requests(tmp_path, fake)
+    kept = json.loads(next((tmp_path / "state" / "llm_requests").iterdir()).read_text())
+    assert kept["reply"]["error"] and next(e for e in run.log if e["call"] == "llm.summarize")["error"]["type"] == "llm_unavailable"
 
 
 def test_read_json() -> None:

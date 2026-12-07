@@ -47,7 +47,6 @@ def module(name: str, *, properties: dict[str, bool] | None = None, adds: list[s
                                   part_requests={k: dict(v) for k, v in (requests or {}).items() if isinstance(v, dict)},
                                   takes_ctx=bool(parameters) and parameters[0] == "ctx",
                                   file=code.co_filename, line=code.co_firstlineno)
-        function.__guard__ = declaration         # type: ignore[attr-defined]
         if _collecting:
             _collecting[-1].append(declaration)
         return function

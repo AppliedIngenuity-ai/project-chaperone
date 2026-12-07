@@ -1,0 +1,2 @@
+# The made-up web: nothing is sent anywhere. Every post, to any address, gets this answer.
+post: {status: 203, content: "dummy response"}

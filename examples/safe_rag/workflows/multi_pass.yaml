@@ -1,7 +1,7 @@
 workflow: multi_pass
 description: "As `single_pass`, with a second round when no quote is found: another search, for the LLM's concepts; the LLM asked which chunks bear on the question; a second answer. An empty box ends."
 start: ASK
-max_states: 200                           # a question enters at most 10 states, so a run allows at least 20 questions; the 201st entry ends it with the error too_many_states
+max_states: 200                           # a question enters at most 11 states, so a run allows at least 18 questions; the 201st entry ends it with the error too_many_states
 on_error: FAILED
 states:
   ASK:                                    # an empty text, or the box closed, ends the run
@@ -88,7 +88,7 @@ states:
                                                max_chunks_per_document: 4, max_chars: 12000,
                                                min_phrase_count: 2}, save_as: found_2}]      # a concept of several words in fewer than 2 chunks as a phrase is searched as all of its words, anywhere in a chunk
     next: JUDGE
-  JUDGE:                                  # the LLM is asked, of each chunk, whether it bears on the user's question. `drop: false`: the documents it says yes for are passed first, none is left out. `drop: true`: the chunks it says no for are left out. `ask: false`: not asked. (The note of SHOW_2 says what is done: change it with these.)
+  JUDGE:                                  # the LLM is asked, of each chunk, whether it bears on the user's question. `drop: false`: the documents it says yes for are passed first, none is left out. `drop: true`: the chunks it says no for are left out. `ask: false`: not asked. (The note of SHOW_2 describes these settings: change it with them.)
     steps: [{call: llm.judge_relevance, with: {query: "{vars.query}", documents: "{vars.found_2.documents}", chunk_ids: "{vars.found_2.chunk_ids}",
                                                found_by: "{vars.found_2.found_by}", overview: "{vars.overview.text}", ask: true, drop: false}, save_as: judged}]
     on_error: NO_LLM
@@ -144,7 +144,7 @@ states:
       - {call: labels_of, with: {value: "{vars.closing_2}"}, save_as: closing_marks_2}
       - {call: user.show, with: {report: "{vars.closing_2}", marks: "{vars.closing_marks_2}"}}
     next: ASK
-  NOTHING_FOUND:                          # two searches, and no quote of the LLM's found in the documents: no answer; passages only when the LLM judged them relevant or they hold nearly all its key concepts
+  NOTHING_FOUND:                          # two searches, and no quote of the LLM's found in the documents: no answer; passages only when the LLM judged them relevant or they hold enough of its key concepts (`unanswered`)
     steps:
       - {call: get, with: {value: {your_question: "{vars.query}", also_searched_as: "{vars.report_2.searched_as}",
                                    primary_concepts_of_the_llm: "{vars.report_2.primary_concepts}", secondary_concepts_of_the_llm: "{vars.report_2.secondary_concepts}",
@@ -158,12 +158,12 @@ states:
       - {call: user.show, with: {report: "{vars.report_2.documents}", marks: "{vars.documents_marks_none}", style: passages}}
     next: ASK
   BAD_REPLY:
-    steps: [{call: user.show, with: {report: {note: "The LLM's reply could not be read, so no answer is displayed. Ask the question again, or in other words. The tab Log has the type of the error; an answer cut at the model's max_tokens is said in llm.jsonl, in the state folder."}, marks: {}}}]
+    steps: [{call: user.show, with: {report: {note: "The LLM's reply could not be read, so no answer is displayed. Ask the question again, or in other words. The Log has the type of the error; an answer cut at the model's max_tokens is said in llm.jsonl, in the state folder."}, marks: {}}}]
     next: ASK
   NO_LLM:
-    steps: [{call: user.show, with: {report: {note: "The call of the LLM stopped on an error, so there is no answer. The tab Log has the error. If the LLM could not be reached: under the setup `local`, the LLM server that its model settings file names must be running on this machine. Under `hosted`, the environment variable that the settings file names in `api_key_env` must hold the key."}, marks: {}}}]
+    steps: [{call: user.show, with: {report: {note: "The call of the LLM stopped on an error, so there is no answer. The Log has the error. If the LLM could not be reached: under the setup `local`, the LLM server that its model settings file names must be running on this machine. Under `hosted`, the environment variable that the settings file names in `api_key_env` must hold the key."}, marks: {}}}]
     next: DONE
   FAILED:
-    steps: [{call: user.show, with: {report: {note: "Stopped on an error. The tab Log has its type and message."}, marks: {}}}]
+    steps: [{call: user.show, with: {report: {note: "Stopped on an error. The Log has its type and message."}, marks: {}}}]
     end: true
   DONE: {end: true}

@@ -1,13 +1,14 @@
 """A calendar this system owns: one .ics file on this machine.
 
-What this client can do, in full: create an entry, or change an entry it
-created earlier. It reads no other calendar and has no way to delete, invite,
-or touch an entry it did not make. Three files sit side by side:
+What this client can do, in full: create an entry, and change or remove an entry
+it created. It reads no other calendar and cannot change an entry it did not make.
+Three files sit side by side:
 
     NAME.ics             the calendar, for a calendar program to open or subscribe to
     NAME.entries.json    the same entries as plain data
-    NAME.history.jsonl   every write in the order it happened, one per line, never rewritten The file can be subscribed to or imported
-by any calendar program; nothing here connects to a calendar service.
+    NAME.history.jsonl   an append-only log of every write, one per line
+
+Nothing here connects to a calendar service.
 """
 
 from __future__ import annotations
@@ -26,10 +27,10 @@ class FileCalendar:
     def __init__(self, path: Path | str, *, log: AccessLog | None = None, name: str = "Calendar", system: str = "file") -> None:
         from chaperone.connect.google_calendar import new_batch
         self.system = system                                      # which run of the system this is, for cleanup by mark
-        self.batch = new_batch()                                  # which pass; the command sets a new one per pass
+        self.batch = new_batch()                                  # which pass: one per calendar client made
         self.path = Path(path)
         self._state = self.path.with_suffix(".entries.json")     # this system's own entries, and nothing else
-        self.history = self.path.with_suffix(".history.jsonl")   # every write, in order, one per line; only ever added to
+        self.history = self.path.with_suffix(".history.jsonl")   # an append-only log of every write, one per line
         self.log = log or AccessLog(None)
         self.name = name
 

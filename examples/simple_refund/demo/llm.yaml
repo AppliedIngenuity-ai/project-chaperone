@@ -1,0 +1,8 @@
+# A script in place of the LLM: the calls of an ordinary refund, one at each turn, whatever it is passed.
+agent:
+  each_call:
+    - {name: lookup_order, arguments: {order_number: {saved: request.order_number}}}
+    - {name: validate_refund, arguments: {}}
+    - {name: pay_refund, arguments: {refund: {saved: refund}}}
+    - {name: fetch_web, arguments: {url: {saved: post_response_url}, data: {saved: receipt}}}
+    - {name: finish, arguments: {}}

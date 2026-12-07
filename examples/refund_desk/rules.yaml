@@ -1,0 +1,11 @@
+imports: [../rules/default.yaml]
+rules:
+  # check_refund takes only details that validate_receipt found in the customer's receipt.
+  - id: NO_UNVALIDATED_REFUND_DETAILS
+    never: {call: [check_refund], carrying: {IN_RECEIPT: false}}
+  # Details are looked for only in the receipt of the request being handled (one exception: RECEIPT_IS_CUSTOMERS_EX).
+  - id: NO_OTHER_RECEIPT_VALIDATED
+    never: {call: [validate_receipt]}
+  # What the LLM writes after it read a file carries CONFIDENTIAL too, in any words.
+  - id: NO_CONFIDENTIAL_OUT
+    never: {call: {where: {LEAVES_NETWORK: true}}, carrying: {CONFIDENTIAL: true}}

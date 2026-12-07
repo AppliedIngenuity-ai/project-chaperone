@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "project-chaperone"
-version = "0.1.0"
+version = "0.2.0"
 description = "A rule-enforcing harness for workflows: possible violations reported before a run, forbidden calls refused while it runs."
 readme = "README.md"
 requires-python = ">=3.13"
@@ -14,6 +14,9 @@ authors = [{ name = "Applied Ingenuity LLC" }]
 dependencies = [
     "PyYAML>=6.0",            # the configuration files
     "beautifulsoup4>=4.12",   # mail written in HTML, read as text
+    "fastapi>=0.115",         # the page, with the tab Watch
+    "uvicorn>=0.30",          # serves the page
+    "websockets>=13",         # what happens in a run, as it happens
 ]
 
 [project.optional-dependencies]
@@ -21,6 +24,9 @@ test = ["pytest>=8"]
 
 [tool.setuptools.packages.find]
 include = ["chaperone*"]
+
+[tool.setuptools.package-data]
+chaperone = ["static/*.js", "static/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

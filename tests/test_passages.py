@@ -457,7 +457,7 @@ def test_the_arxiv_loader_reads_a_page_and_dates_a_paper_by_its_first_version() 
 
 def test_a_reply_that_copies_a_backslash_of_a_document_is_read_and_one_that_is_no_object_is_not() -> None:
     """An abstract with a formula holds backslashes ("5\\%"); copied into the LLM's JSON reply they are no JSON escape, and
-    the reply was once refused whole."""
+    the reply is still read."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("safe_rag_modules_for_json", EXAMPLES / "safe_rag" / "modules.py")
     modules = importlib.util.module_from_spec(spec)

@@ -111,8 +111,8 @@ def _read_date(text, order, received, days_before, days_after, weekday, day_word
         return readings[order].isoformat(), (f"The message says “{text}”: the day was counted from {received.isoformat()}, "
                                              f"the day the message was received." if counted else "")
     if fits[other]:
-        return readings[other].isoformat(), (f"The date was read {ORDERS[other]}, though date_order is {order}: read {ORDERS[order]}, it is "
-                                             f"not within {days_after} days after the message was received, or not the day of the week printed with it.")
+        return readings[other].isoformat(), (f"The date was read {ORDERS[other]}, though date_order is {order}: read {ORDERS[order]}, it is not from "
+                                             f"{days_before} day(s) before to {days_after} days after the day the message was received, or not the day of the week printed with it.")
     raise chaperone.ModuleError("bad_values", f"the date is not from {days_before} day(s) before to {days_after} days after the day the "
                                           f"message was received, or is not the day of the week printed with it")
 
@@ -146,7 +146,7 @@ def check_delivery_values(values, required, optional, message, number_form, numb
     Each value is in the subject or the body exactly as the LLM gave it (spaces at its ends and runs of spaces aside):
     the LLM copies, and a value it rewrote in any way is refused.
     tracking_number: the whole of it matches `number_form`, a regular expression. When no link of the message holds
-    it: refused with `number_in_link: true`, stated in `note` with false.
+    it, `number_in_link: true` refuses it; with false, `note` says so.
     date: read by code (see _read_date); returned written year-month-day. `note` says when the date was read in the
     order that is not `date_order`, and when the day was counted from a word. When the date is optional and absent,
     the result's date is the day the message was received, and `note` says so.
@@ -155,8 +155,8 @@ def check_delivery_values(values, required, optional, message, number_form, numb
     message is from, never by an LLM), and `source`: the sender's address, the day received and the mail server's id
     of the message, by which the message is found again. No text a sender wrote freely (a subject, a name) is in
     the result: the shipper's name goes through `string.clean` and stays untrusted.
-    A check of form, presence and nearness: it does not show a value is the right one. So the result stays UNTRUSTED
-    and gains CHECKED: an exception that names CHECKED says where checked values may go."""
+    This checks form, presence and nearness, not that a value is the right one, so the result keeps UNTRUSTED and
+    gains CHECKED. An exception that names CHECKED says where checked values may go."""
     if date_order not in ORDERS:
         raise ValueError(f"date_order is {' or '.join(ORDERS)}")
     text = _squeezed(message.get("subject", "") + "\n" + message.get("body", ""))
@@ -164,7 +164,7 @@ def check_delivery_values(values, required, optional, message, number_form, numb
     checked, notes = {}, []
 
     def one(name):
-        """The value `name` as it is used, or a Problem saying why it is not."""
+        """The value `name` as it is used; raises ModuleError `bad_values` saying why it is not."""
         value = values.get(name)
         if not isinstance(value, str) or not value.strip():
             raise chaperone.ModuleError("bad_values", f"the LLM gave no {name}")
@@ -173,7 +173,7 @@ def check_delivery_values(values, required, optional, message, number_form, numb
         value = value.strip()
         if name == "tracking_number":
             if not re.fullmatch(number_form, value):
-                raise chaperone.ModuleError("bad_values", "the tracking number has not the form number_form states")
+                raise chaperone.ModuleError("bad_values", "the tracking number does not have the form that `number_form` states")
             if not any(value in link for link in message.get("links", [])):
                 if number_in_link:
                     raise chaperone.ModuleError("bad_values", "no link of the message holds the tracking number")
@@ -196,7 +196,7 @@ def check_delivery_values(values, required, optional, message, number_form, numb
             raise chaperone.ModuleError(problem.type, problem.message, {"llm_gave": values, "received_day": message["received_day"],
                                                                     "links": len(message.get("links", []))}) from None
     for name in optional:
-        if values.get(name) is None:                         # the message states none: nothing to say
+        if values.get(name) is None:                         # the message states none
             continue
         try:
             checked[name] = one(name)
@@ -210,7 +210,7 @@ def check_delivery_values(values, required, optional, message, number_form, numb
     sender = message.get("from", "")
     checked["sender"] = sender.rsplit("@", 1)[-1] if "@" in sender else "unknown sender"     # the sender's domain: ups.com
     checked["source"] = f"From {sender or 'an unknown sender'}, received {message['received_day']} {message['received_time']}, message {message['id']}."
-    return checked, [(WHOLE, "CHECKED", True), (WHOLE, "LLM_WRITTEN", False)]      # checked, and still UNTRUSTED: the values are a sender's
+    return checked, [(WHOLE, "CHECKED", True), (WHOLE, "LLM_WRITTEN", False)]      # CHECKED added; UNTRUSTED kept: the values are a sender's
 
 
 CLEANERS = {   # source_type -> what is removed from a text of that type, in this order: (a regular expression, what replaces it)
@@ -226,7 +226,7 @@ OPTIONS = {"trim": True, "strip_urls": False}                # the options of st
 
 @chaperone.module("string.clean", properties={"DESTRUCTIVE": False, "OUTPUT": False}, requests={"SANITIZED": True})
 def string_clean(value, source_type, max_chars, options):
-    """A text, cleaned as a text of `source_type`: `text`, and `note`, which says what was done. For any text.
+    """A text, cleaned as a text of `source_type`: `text`, and `note`, which says what was done.
     `source_type` says what the text is treated as, whatever it is: `html` reads character references (&lt; is <),
     then removes tags and every < and > left. For every type, characters that are not printed are removed and a run
     of spaces becomes one space. `options` (see OPTIONS for each one's value when it is not given):
@@ -234,7 +234,7 @@ def string_clean(value, source_type, max_chars, options):
                   dot and no slash (x.example) is not taken for one, and stays.
       trim        true: a cleaned text longer than `max_chars` is cut to that length, and "..." is added.
                   false: it is the error `too_long`.
-    The text is "" when `value` is no text.
+    `text` is "" when `value` is not a string or is blank.
     This is cleaning, not a check: it says nothing about what the text says, and the text keeps every label it had.
     The result carries the label SANITIZED, which an exception may name to let it through where a rule forbids it."""
     if source_type not in CLEANERS:
@@ -316,7 +316,7 @@ def links_not_approved(rules, approved, declined):
 def links_fill(message, approved, number, max_chars):
     """The tracking link of a message: the first of its links that holds the checked tracking number and passes every
     step below, written whole; no link otherwise, and `note` says at which step the link that got furthest stopped
-    (for a site in no approved rule, when a rule read from the link awaits the user: only that one awaits approval).
+    (when links.derive reads a rule from that link, `note` says it awaits approval, and only that for an unapproved site).
     The steps, cheapest first, against the rules the user approved for the message's sender:
       1. the link is read (see _split): not too long, only the characters of a web address;
       2. its site is a rule's site;
@@ -343,6 +343,6 @@ def links_fill(message, approved, number, max_chars):
             return {"link": link, "note": ""}, [(WHOLE, "UNTRUSTED", False)]
         stopped = (stopped[0], NOT_WRITTEN + stopped[1])
         if stopped[0] > 1 and any(value == number for _name, value in parameters):    # links.derive read a rule from this link: the user is asked
-            stopped = (stopped[0], AWAITS if stopped[0] == 2 else stopped[1] + " " + AWAITS)    # a site not yet approved: the usual case, said shortly
+            stopped = (stopped[0], AWAITS if stopped[0] == 2 else stopped[1] + " " + AWAITS)    # an unapproved site, the usual case: AWAITS alone
         furthest = max(furthest, stopped)
     return {"link": "", "note": furthest[1]}, [(WHOLE, "UNTRUSTED", False)]

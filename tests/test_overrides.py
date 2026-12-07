@@ -86,9 +86,9 @@ def test_rules_and_exceptions_are_not_changed_and_a_missing_file_is_said(repo: P
     assert len(project.exceptions) == 12 and len(project.rules) == 5
     report = changes.report()
     assert "WARNING private/local.yaml:5: no file configs/llm/locl.yaml; nothing changed." in report
-    assert ("WARNING private/local.yaml:1: examples/deliveries/exceptions.yaml is a rules, exceptions or state file, "
+    assert ("WARNING private/local.yaml:1: examples/deliveries/exceptions.yaml is a rules, exceptions, state or start file, "
             "which private/local.yaml does not change; nothing changed.") in report
-    assert any("examples/rules/default.yaml is a rules, exceptions or state file" in line for line in report)
+    assert any("examples/rules/default.yaml is a rules, exceptions, state or start file" in line for line in report)
 
 
 def test_a_file_the_run_does_not_read_is_never_opened_and_is_said(repo: Path) -> None:

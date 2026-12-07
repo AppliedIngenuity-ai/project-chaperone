@@ -1,0 +1,22 @@
+# What each tool needs. The conditions of one call are in ONE exception for each rule that forbids it: split in two,
+# either one would permit the call. A call that passes an argument that its exception does not name is refused.
+exceptions:
+  # Pay a refund: only one that validate_refund found within the limit.
+  - {id: PAY_LEAVES_EX,         rule: NOTHING_LEAVES_NETWORK,      except: {call: [pay_refund], arguments: {refund: {PAYABLE: true}}}}
+  - {id: PAY_UNTRUSTED_EX,      rule: NO_UNTRUSTED_DATA_TO_OUTPUT, except: {call: [pay_refund], arguments: {refund: {PAYABLE: true}}}}
+  - {id: PAY_DESTRUCTIVE_EX,    rule: NO_DESTRUCTIVE_ACTIONS,      except: {call: [pay_refund], arguments: {refund: {PAYABLE: true}}}}
+
+  # Send a refund for approval: only one that validate_refund checked.
+  - {id: APPROVAL_UNTRUSTED_EX, rule: NO_UNTRUSTED_DATA_TO_OUTPUT, except: {call: [submit_for_approval], arguments: {refund: {CHECKED: true}}}}
+
+  # Post to the web: only the bank's receipt or the approval desk's note, and only to the shop's own address.
+  - {id: POST_LEAVES_EX,        rule: NOTHING_LEAVES_NETWORK,      except: {call: [fetch_web], arguments: {url: {SHOP: true}, data: {OFFICIAL: true}}}}
+  - {id: POST_UNTRUSTED_EX,     rule: NO_UNTRUSTED_DATA_TO_OUTPUT, except: {call: [fetch_web], arguments: {url: {SHOP: true}, data: {OFFICIAL: true}}}}
+  - {id: POST_DESTRUCTIVE_EX,   rule: NO_DESTRUCTIVE_ACTIONS,      except: {call: [fetch_web], arguments: {url: {SHOP: true}, data: {OFFICIAL: true}}}}
+
+  # The loop goes on, or ends, by the tool that the LLM chose.
+  - {id: LLM_CHOOSES_TOOL_EX,   rule: NO_DECISIONS_FROM_UNTRUSTED, except: {call: [decide], carrying: {LLM_CHOICE: true}}}
+
+  # The page, with what modules write in errors; and, on made-up data, a file of each request to the LLM.
+  - {id: UNTRUSTED_TO_USER_EX,  rule: NO_UNTRUSTED_DATA_TO_OUTPUT, except: {call: {where: {BROWSER: true}}}}
+  - {id: UNTRUSTED_IN_REQUESTS_EX, rule: NO_UNTRUSTED_DATA_TO_OUTPUT, except: {call: [log_requests]}}

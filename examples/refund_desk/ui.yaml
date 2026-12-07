@@ -1,0 +1,27 @@
+labels:
+  CONFIDENTIAL:      {words: "confidential",                 colour: "#9a0f4b"}
+  UNTRUSTED:         {words: "untrusted",                    colour: "#b3261e"}
+  LLM_WRITTEN:       {words: "written by the LLM",           colour: "#7a1e7a"}
+  PERSONAL:          {words: "personal",                     colour: "#1e4fa0"}
+  LLM_CHOICE:        {words: "the LLM's choice",             colour: "#6b4a1e"}
+  CUSTOMER_RECEIPT:  {words: "this customer's receipt",      colour: "#3a5a1e"}
+  IN_RECEIPT:        {words: "in the receipt",               colour: "#3a5a1e"}
+  ORDER_ON_FILE:     {words: "order on file",                colour: "#1e6f3a"}
+  DB_VERIFIED:       {words: "from the database",            colour: "#1e6f3a"}
+  WITHIN_LIMIT:      {words: "within the limit",             colour: "#1e6f3a"}
+  ACCOUNT_ON_FILE:   {words: "account on file",              colour: "#1e6f3a"}
+  BANK_PAYMENT_ID:   {words: "id from the bank",             colour: "#1e6f3a"}
+  RECEIPT:           {words: "refund receipt",               colour: "#1e6f3a"}
+  RUN_OUTCOME:       {words: "read from the run's history",  colour: "#1e6f3a"}
+  OFFICIAL_ENDPOINT: {words: "the receipt service",          colour: "#1e6f3a"}
+default_style: fields
+styles:
+  fields: {layout: one_part_per_line}
+  rows:   {layout: table}
+workflow_order: [refund, refund_fixed_steps, list_payment_records]
+panes:
+  - {title: "Payment records", stores: [PAYMENT_RECORDS]}
+state_tab: true
+reset_control: true
+approve_on_page: true        # what the project may do is approved on the page, and not at the terminal
+offer_permit_all: true       # for a demonstration on made-up data: the page offers to permit everything

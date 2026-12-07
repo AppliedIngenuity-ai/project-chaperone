@@ -12,7 +12,7 @@ Files, all under the owner's private folder or the state folder, never printed:
     client_secret.json   the OAuth client Google gave the owner (type "Desktop app"); read as written
     token.json           the refresh token from the one-time sign-in; written here, read on every run
     NAME.entries.json    this system's own entries, by key, each with its Google event id
-    NAME.history.jsonl   every write in the order it happened, one per line, never rewritten
+    NAME.history.jsonl   an append-only log of every write, one per line
 
 The permission asked of Google is the narrowest that fits what the system does: `calendar.app.created`, which
 covers secondary calendars this application creates and the events on them. The owner's own calendars are
@@ -50,8 +50,8 @@ TIMEOUT = 30                                    # seconds, every request
 
 
 class CalendarUnavailable(OSError):
-    """Google could not be reached, refused the request, or the sign-in is missing. Never carries a token. `kind` says which
-    sort it is, so nobody has to read the message to tell."""
+    """Google could not be reached, refused the request, or the sign-in is missing. Never carries a token. `kind` names the
+    sort of failure."""
     kind = "service"
 
 
@@ -93,7 +93,7 @@ class GoogleAuth:
 
     def client(self) -> dict[str, str]:
         if not self.client_secret_path.exists():
-            raise CalendarSignIn(f"no OAuth client file at {self.client_secret_path}; see README.md, section 'Google Calendar'")
+            raise CalendarSignIn(f"no OAuth client file at {self.client_secret_path}; see README.md, section 'Step 3: Google Calendar'")
         raw = json.loads(self.client_secret_path.read_text(encoding="utf-8"))
         inner = raw.get("installed") or raw.get("web") or {}
         if not inner.get("client_id") or not inner.get("client_secret"):
@@ -147,11 +147,11 @@ class GoogleAuth:
         if self._access and self._clock() < self._expires_at:
             return self._access
         if not self.token_path.exists():
-            raise CalendarSignIn(f"not signed in to Google Calendar yet (no {self.token_path}); run the google-auth command first")
+            raise CalendarSignIn(f"not signed in to Google Calendar yet (no {self.token_path}); run `python -m chaperone signin` first")
         stored = json.loads(self.token_path.read_text(encoding="utf-8"))
         answer = self._token_request(self.client(), {"refresh_token": stored["refresh_token"], "grant_type": "refresh_token"})
         if not answer.get("access_token"):
-            raise CalendarSignIn("Google did not renew the sign-in; run the google-auth command again")
+            raise CalendarSignIn("Google did not renew the sign-in; run `python -m chaperone signin` again")
         self._access, self._expires_at = answer["access_token"], self._clock() + float(answer.get("expires_in", 3600)) - 60
         return self._access
 
@@ -188,8 +188,8 @@ def sign_in(auth: GoogleAuth, *, port: int = 8765, say: Callable[[str], None] = 
                 self.send_response(404)                        # a favicon request, a stale redirect from an earlier attempt, or a repeat
                 self.send_header("Content-Type", "text/plain; charset=utf-8")
                 self.end_headers()
-                self.wfile.write(b"Not this sign-in attempt's answer. If access was just allowed: this page's address, copied from the "
-                                 b"address bar, goes into the terminal.")
+                self.wfile.write(b"This is not the answer to the current sign-in. If you just allowed access, copy this page's address from "
+                                 b"the address bar and paste it at the terminal.")
                 return
             caught["url"] = f"http://127.0.0.1:{port}{self.path}"
             self.send_response(200)
@@ -217,7 +217,7 @@ def sign_in(auth: GoogleAuth, *, port: int = 8765, say: Callable[[str], None] = 
         server.server_close()
     landed = pasted.strip() or caught.get("url", "")
     if not landed:
-        raise CalendarSignIn("nothing came back from the browser; run the google-auth command again")
+        raise CalendarSignIn("nothing came back from the browser; run `python -m chaperone signin` again")
     auth.finish(GoogleAuth.code_from(landed, state), verifier, port)
     say(f"Signed in. The refresh token is in {auth.token_path} (readable by this user only). Nothing else was kept.")
 
@@ -238,7 +238,7 @@ class GoogleCalendar:
         self.auth = auth
         self.system = str(system)
         self.cleanup_hint = str(cleanup_hint)
-        self.batch = new_batch()                                  # the command sets a new one per pass
+        self.batch = new_batch()                                  # which pass: one per calendar client made
         base = Path(state_path)
         self.path = Path(record) if record else base.with_suffix(".json")   # the id of the calendar this system created
         self._state = base.with_suffix(".entries.json")           # its entries, by key, each with its Google event id
@@ -273,7 +273,7 @@ class GoogleCalendar:
         outcome = None
         if entries.get(key, {}).get("event_id"):
             event_id = entries[key]["event_id"]
-            written_on = entries[key].get("calendar_id") or calendar_id     # where it is, whatever `calendar_name` says now
+            written_on = entries[key].get("calendar_id") or calendar_id     # the calendar it was written on, even if `calendar_name` changed
             try:
                 if self._call("PATCH", f"/calendars/{_q(written_on)}/events/{_q(event_id)}", body).get("status") == "cancelled":
                     raise EntryGone("the entry is cancelled on Google")          # an update there would not show
@@ -281,8 +281,8 @@ class GoogleCalendar:
             except EntryGone:
                 self.log.record("calendar", "gone", key=key)      # deleted by hand on Google: the record is stale; make it anew
         if outcome is None:                                       # new, made by the file calendar in this folder, or gone from Google
-            # The id is ours, one per entry (an idempotency key): a write whose reply was lost cannot make a second entry. Google
-            # keeps the id of a deleted entry too, so an id it already holds is taken over and shown again.
+            # The id is derived from system and key (an idempotency key): a write whose reply was lost cannot make a second entry.
+            # Google keeps the id of a deleted entry too, so on 409 the entry is patched back to confirmed.
             event_id = hashlib.sha256(f"{self.system}/{key}".encode()).hexdigest()[:40]
             try:
                 self._call("POST", f"/calendars/{_q(calendar_id)}/events", {**body, "id": event_id})

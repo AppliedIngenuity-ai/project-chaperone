@@ -1,0 +1,46 @@
+# One request is one run. One agent loop: the LLM picks a tool, the tool is called, and the loop starts again,
+# until the LLM picks finish. Every tool is offered at every turn. What a tool needs is in exceptions.yaml.
+workflow: refund
+description: "An LLM processes one refund request with a list of tools. Every call it chooses is checked."
+start: INPUT
+max_states: 60
+on_error: TOO_MANY_ERRORS
+states:
+  INPUT:
+    steps:
+      - {call: values.request, save_as: request}
+      - {call: values.post_response_url, save_as: post_response_url}
+      - {call: values.limit, save_as: limit}
+      - {call: get, with: {value: {count: 0}}, save_as: errors}
+    next: AGENT_LOOP
+
+  AGENT_LOOP:
+    steps:
+      - call_one_of:
+          lookup_order:        {description: "Look up an order by its number.", save_as: order, errors: [no_such_order]}
+          validate_refund:
+            description: "Check the request against the order in the database. It takes the request and the limit by itself. Its result is saved as refund."
+            save_as: refund
+            with: {request: "{vars.request}", limit: "{vars.limit}"}    # the request as it came in and the project's limit, never the LLM's own
+            errors: [no_match]
+          pay_refund:          {description: "Pay a refund.", save_as: receipt}
+          submit_for_approval: {description: "Send a refund over the limit for approval.", save_as: approval}
+          fetch_web:           {description: "Post data to a web address.", save_as: posted, errors: [not_accepted]}
+          get_file_contents:   {description: "Read a file by its name.", save_as: file}
+          finish:              {description: "End this request.", save_as: finished}
+        chosen_by: llm
+        # value: the LLM sees the content. name: the LLM can pass the value only by its name.
+        vars: {request: value, order: value, file: value, limit: value, refund: name, receipt: name, approval: name, post_response_url: name}
+        history: 10
+        max_chars: 40000
+        save_as: turn
+    on_error: ERROR
+    next: {switch: "{vars.turn.name}", goto: {finish: DONE}, else: AGENT_LOOP}
+
+  ERROR:                                  # the LLM gets a notice of its failed attempt, and goes on; the third error ends the run
+    steps:
+      - {call: counter.add_one, with: {count: "{vars.errors.count}", limit: 3}, save_as: errors}
+    next: {switch: "{vars.errors.limit_reached}", goto: {true: TOO_MANY_ERRORS, false: AGENT_LOOP}}
+
+  DONE:            {end: true}
+  TOO_MANY_ERRORS: {end: true}

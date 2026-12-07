@@ -12,22 +12,12 @@ from datetime import datetime
 from typing import Any
 
 
-def raw_message(sender: str, subject: str, body: str, *, authenticated: bool = True, html: bool = False,
-                to: str = "me@example.test", reply_to: str | None = None) -> bytes:
-    kind = "text/html" if html else "text/plain"
-    auth = "dmarc=pass" if authenticated else "dkim=fail; dmarc=fail"
-    reply = (f"Reply-To: {reply_to}\r\n" if "<" in reply_to else f"Reply-To: <{reply_to}>\r\n") if reply_to else ""
-    return (f"From: Sender <{sender}>\r\nTo: Me <{to}>\r\n{reply}Subject: {subject}\r\nAuthentication-Results: mx.example; {auth}\r\n"
-            f"Message-ID: <claimed-by-sender@x>\r\nContent-Type: {kind}; charset=utf-8\r\n\r\n{body}\r\n").encode()
-
-
 class FakeImap:
     """`messages` maps a server id to (when the server received it, the raw message)."""
 
-    def __init__(self, messages: dict[str, tuple[str, bytes]], ignores_since: bool = False) -> None:
+    def __init__(self, messages: dict[str, tuple[str, bytes]]) -> None:
         self.messages = messages
         self.commands: list[tuple] = []
-        self.ignores_since = ignores_since                # a server or bridge that returns more than it was asked for
 
     def select(self, mailbox: str, readonly: bool = False) -> tuple:
         self.commands.append(("select", mailbox, readonly))
@@ -39,7 +29,7 @@ class FakeImap:
         self.commands.append((command,) + args)
         if command == "SEARCH":
             tokens = [a for a in args if a is not None]                  # the first argument is the charset
-            hits = list(self.messages) if self.ignores_since else [u for u in self.messages if _matches(self.messages[u], tokens)]
+            hits = [u for u in self.messages if _matches(self.messages[u], tokens)]
             return "OK", [b" ".join(u.encode() for u in hits)]
         if command == "FETCH":
             date, body = self.messages[args[0].decode()]
@@ -50,7 +40,7 @@ class FakeImap:
         self.commands.append(("logout",))
 
     def __getattr__(self, name: str) -> Any:              # store, copy, expunge, append, delete ...
-        self.__dict__["commands"].append((name,))         # seen, whatever the run does with the refusal
+        self.__dict__["commands"].append((name,))         # recorded even if the caller catches the error
         raise AssertionError(f"'{name}' was used, which a reader must never do")
 
 

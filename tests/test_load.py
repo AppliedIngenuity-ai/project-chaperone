@@ -91,11 +91,11 @@ def test_the_pre_run_report_warns_of_a_pattern_that_matches_no_module_and_the_re
                      ("setups/demo.yaml", "modules:", "modules:\n  db.*: {tool: MAILBOX}"))
     result = prerun.check(load_project(folder))
     assert result.unmatched == ["db.*"] and result.fingerprint() == plain.fingerprint()       # a warning: no call changes
-    assert "WARNING no module matches the line `db.*` of the setup demo" in prerun.report(result, None)
-    assert "not accepted; nothing runs until it is" in prerun.report(result, None)          # it can be accepted
+    assert "`db.*" in prerun.warnings(load_project(folder), result, tmp_path)[0].what
+    assert "not accepted (only the old page needs an acceptance)" in prerun.report(result, None)          # it can be accepted
     session = Session(load_project(folder, "demo"), tmp_path / "state")                    # the made-up setup: no real client
     try:
-        assert "no module matches this line of <code>modules</code>" in _check(session) and "db.*: {tool: MAILBOX}" in _check(session)
+        assert "1 warning: 1 possible mistake." in _check(session) and "`db.*" in _check(session)
     finally:
         session.server.server_close()
 
@@ -148,7 +148,7 @@ REFUSED = [
     ("an order that names no workflow", "deliveries", UI, "workflow_order: [assistant,", "workflow_order: [assistants,", "workflow_order names assistants, which is not a workflow"),
     ("a description that is not a text", "deliveries", "workflows/assistant.yaml", 'description: "A conversation: choose whose mail is monitored."', "description: [a]", "`description` is a text"),
     ("a pane of a store that is not declared", "deliveries", UI, "stores: [MONITORED_SENDERS, HANDLED_MESSAGES, NEEDS_ATTENTION, LINKS_TO_APPROVE, APPROVED_LINKS, DECLINED_LINKS]", "stores: [MONITORED]", "MONITORED, which is not a declared store"),
-    ("a tool named by an argument", "deliveries", SETUP, "mail.read.*:            {tool: MAILBOX, facts: {OUTPUT: false}}", "mail.read.*:            {from_argument: box, one_of: [MAILBOX]}", "NOT YET IMPLEMENTED"),
+    ("a tool named by an argument", "deliveries", SETUP, "mail.read.*:            {tool: MAILBOX, facts: {OUTPUT: false}}", "mail.read.*:            {from_argument: box, one_of: [MAILBOX]}", "`from_argument` is not implemented"),
     ("a tool with the name of a property", "ask_my_mail", SETUP, "  LOCAL_LLM: {", "  OUTPUT: {", "already has this name"),
     ("a word YAML reads as true or false", "ask_my_mail", SYSTEM, "PERSONAL:  {spreads: true}", "PERSONAL:  {spreads: yes}", "quote it"),
 ]

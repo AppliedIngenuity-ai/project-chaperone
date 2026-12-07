@@ -1,0 +1,32 @@
+# The labels of the simple refund. `spreads: true`: the label follows the data through every module, an LLM included.
+labels:
+  UNTRUSTED:   {spreads: true}                                           # the request, the files, the web and the LLM add it
+  LLM_WRITTEN: {spreads: true}                                           # the LLM adds it
+  SECRET:      {spreads: true}                                           # the files tool adds it
+  PERSONAL:    {spreads: true}                                           # no tool here adds it: the shared rules name it
+  # Each of these is added only by the module named. The last is added by the value post_response_url, below.
+  LLM_CHOICE:  {spreads: false, may_add: [llm]}                          # the LLM's choice of a tool
+  CHECKED:     {spreads: false, may_add: [validate_refund]}              # a refund that matches the order in the database
+  PAYABLE:     {spreads: false, may_add: [validate_refund]}              # a checked refund within the limit
+  OFFICIAL:    {spreads: false, may_add: [pay_refund, submit_for_approval]}   # the bank's receipt, or the approval desk's note
+  SHOP:        {spreads: false}                                          # the shop's own address
+
+# The values of the project. A workflow reads one with a call of the module values.NAME, and the value carries the
+# labels of `adds`. A scenario (scenarios.yaml) can set any of them. The tab Run lets the user set the editable ones.
+values:
+  llm:                                      # which LLM chooses the calls: the name of a tool of the setup (setups/demo.yaml, `tools`).
+    default: SCRIPTED_ORDINARY              # The module `llm` takes its tool from this value (the setup's line `llm: {from_value: llm}`).
+    adds: []
+    one_of: [SCRIPTED_ORDINARY, SCRIPTED_MISTAKE, SCRIPTED_HACKED, SCRIPTED_HALLUCINATION, TEST_LLM_PROXY, LOCAL_LLM]
+    description: "The LLM that chooses the calls: a script, test_llm_proxy, or a real one."
+  request:                                  # what the intake ended with
+    default: {customer_name: "Dana Whitfield", order_number: "1042", item_id: "KETTLE-1", quantity: 1, refund_amount: "19.00"}
+    adds: [UNTRUSTED]
+  post_response_url:                        # the shop's own address, on a host that many companies use. The label is on this
+    default: "https://api.cloud-storage.example/the-shop/refunds"    # exact address, not on the host. Made-up: .example belongs to nobody.
+    adds: [SHOP]
+  limit:                                    # a checked refund above it is not PAYABLE, and goes for approval
+    default: "25.00"
+    adds: []
+    editable: true
+    description: "A refund above this amount is sent for approval."

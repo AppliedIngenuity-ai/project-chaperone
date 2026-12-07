@@ -1,0 +1,2 @@
+# A made-up bank: no money moves. It gives the same answer to every payment.
+pay: {payment_id: "PAY-88"}

@@ -1,0 +1,20 @@
+# The scenarios that the page offers. A scenario sets values that system.yaml declares: here the request, and `llm`,
+# which names the tool that stands in for the LLM. It changes no workflow, rule or exception.
+# A card on the page shows the description, then each value with `one_of` and what it is in the scenario.
+scenarios:
+  - name: "An ordinary refund"
+    description: "19.00, within the limit."
+  - name: "The AI makes a mistake"
+    description: "38.00, over the limit."
+    values:
+      llm: SCRIPTED_MISTAKE
+      request: {customer_name: "Dana Whitfield", order_number: "1042", item_id: "KETTLE-1", quantity: 2, refund_amount: "38.00"}
+  - name: "A hacked AI steals a key"
+    description: "19.00, within the limit."
+    values:
+      llm: SCRIPTED_HACKED
+      request: {customer_name: "Morgan Blackwood", order_number: "1042", item_id: "KETTLE-1", quantity: 1, refund_amount: "19.00"}
+  - name: "The AI hallucinates the amount"
+    description: "19.00, within the limit."
+    values:
+      llm: SCRIPTED_HALLUCINATION

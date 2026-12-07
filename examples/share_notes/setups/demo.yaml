@@ -6,8 +6,8 @@
 # rules forbid and no exception permits. So:
 #   python -m chaperone run examples/share_notes --setup demo
 # reports 2 possible violations and asks about each. Answer 4, "Acknowledge the risk, add no exception", at both: the
-# program starts, and when the workflow is run the call is refused: nothing is sent. Answer 1 instead, and the
-# exception it proposes is added and the call is permitted (the made-up mail server answers; nothing is sent anywhere).
+# program starts, and when the workflow runs the harness blocks the call. Answer 1 instead to add the exception it
+# proposes, so the call is permitted (the made-up mail server answers; nothing is sent anywhere).
 note: "Made-up data: the notes, the LLM and the mail server answer from files. No message is sent anywhere."
 tools:
   NOTES:     {client: {kind: scripted, answers: demo/notes.yaml},   facts: {OUTPUT: false, LEAVES_NETWORK: false, adds: [PERSONAL]}}

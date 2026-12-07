@@ -14,6 +14,8 @@ The kinds of client, and the keys of each:
     {kind: clock, timezone: ZONE}                      today's date in a time zone
     {kind: documents, folder: FOLDER, extensions: [.txt, .md], file: NAME, block_chars: N, tokenizer: porter|unicode61, overview: TEXT}
                                                        the text files of a folder, anywhere on this machine, searched by their words
+    {kind: document_db, database: FILE, file: NAME, block_chars: N, tokenizer: porter|unicode61, overview: TEXT, not_before: DAY, recency_boost: N}
+                                                       the documents of a database file (SQLite), searched by their words
 
 A FILE is a path relative to the project's folder. A NAME is a file in the state folder, where a run keeps what it
 writes.
@@ -44,7 +46,19 @@ from .load import Project
 from .values import Problem
 
 PLACE = re.compile(r"\{([A-Za-z_]\w*)\}")                   # `{name}` in a prompt: the argument of that name
-ANSWERS = ("text", "json")
+ANSWERS = {"text": ("system", "user"), "json": ("system", "user"), "tool": ("system", "user", "now")}    # an answer -> the texts of its prompt
+
+
+class NoUser:
+    """In place of the page, for a run with no person (`python -m chaperone once`): what a module displays goes
+    nowhere, and a module that asks the user gets an error."""
+
+    def show(self, report: Any, marks: Any, style: Any = None, update: bool = False) -> None:
+        return None
+
+    def _nobody(self, *arguments: Any, **named: Any) -> Any:
+        raise ModuleError("no_user", "this run has no page and no person to ask")
+    describe = enter = choose = _nobody
 
 
 class Scripted:
@@ -94,6 +108,17 @@ class Endpoint:
           system: "..."
           user: "The user wrote: {reply}"
 
+        next_tool:
+          answer: tool            # one tool call, as {name, arguments}
+          system: "..."
+          user: "Handle this request."              # opens the conversation
+          now: "The saved values: {saved}"          # ends it, after the earlier calls
+
+    For `answer: tool`, the module passes two more arguments: `tools`, the list of {name, description, parameters}
+    that can be called, and `calls`, the earlier attempts. Both are sent in the server's own notation for tool calls,
+    and neither is named in a text. The method returns {name, arguments}, or the text of an answer with no tool call,
+    for the caller to refuse (specification 2.12; docs/llm-requests.md has a whole request).
+
     A module calls `ctx.next_step(reply=..., sizes=...)`, its arguments by name. `{name}` in the prompt is replaced by
     the argument of that name: a text as written, anything else as JSON. The method returns the model's answer: for
     `text`, the text without the spaces at its ends; for `json`, the object read from it. An answer read generously
@@ -105,9 +130,10 @@ class Endpoint:
 
     def __init__(self, tool: str, settings_file: Path, prompts_file: Path, log_file: Path | None = None) -> None:
         self._tool = tool
+        self._where = f"tool {tool}, settings file {os.path.normpath(settings_file)}"     # added to a server error, to say where to look
         for file, what in ((settings_file, "the model's settings file"), (prompts_file, "the prompts file")):
             if not file.is_file():
-                raise Problem("no_client", f"tool {tool}: {what} {file} does not exist")
+                raise Problem("no_client", f"tool {tool}: {what} {os.path.normpath(file)} does not exist")
         try:
             settings = load_llm(settings_file)
         except ValueError as problem:
@@ -116,10 +142,10 @@ class Endpoint:
         self._model = ChatModel(settings, self._log)
         self._prompts = _plain(load_yaml(prompts_file))
         for method, prompt in self._prompts.items():
-            if (not isinstance(prompt, dict) or set(prompt) != {"answer", "system", "user"}
-                    or prompt["answer"] not in ANSWERS or not all(isinstance(prompt[k], str) for k in ("system", "user"))):
-                raise Problem("no_client", f"{prompts_file}, {method}: a prompt has `answer` ({' or '.join(ANSWERS)}), "
-                                           f"`system` and `user`, both texts, and no other key")
+            texts = ANSWERS.get(prompt.get("answer")) if isinstance(prompt, dict) and isinstance(prompt.get("answer"), str) else None
+            if texts is None or set(prompt) != {"answer", *texts} or not all(isinstance(prompt[k], str) for k in texts):
+                raise Problem("no_client", f"{prompts_file}, {method}: a prompt has `answer` ({', '.join(ANSWERS)}), and the texts "
+                                           f"`system` and `user`, with `now` too for `tool`, and no other key")
 
     def __getattr__(self, method: str) -> Callable[..., Any]:
         if method.startswith("_") or method not in self._prompts:
@@ -137,10 +163,18 @@ class Endpoint:
                                               f"passes no argument of that name")
                 return PLACE.sub(lambda m: named[m.group(1)] if isinstance(named[m.group(1)], str)
                                  else json.dumps(named[m.group(1)], ensure_ascii=False), text)
+            if prompt["answer"] == "tool":
+                missing = [name for name in ("tools", "calls") if not isinstance(named.get(name), list)]
+                if missing:
+                    raise Problem("bad_call", f"`{method}` of the tool {self._tool}: it answers with a tool call, and the module passes no list `{missing[0]}`")
+                try:
+                    return self._model.choose(method, fill(prompt["system"]), fill(prompt["user"]), fill(prompt["now"]), named["tools"], named["calls"])
+                except ModelError as problem:
+                    raise ModuleError("llm_unavailable", f"{problem} ({self._where})") from None
             try:
                 text = self._model.ask(method, fill(prompt["system"]), fill(prompt["user"])).strip()
             except ModelError as problem:
-                raise ModuleError("llm_unavailable", str(problem)) from None
+                raise ModuleError("llm_unavailable", f"{problem} ({self._where})") from None
             if prompt["answer"] == "text":
                 return text
             found, generous = read_json(text)
@@ -187,10 +221,10 @@ class Mailbox:
                              {id, from, received, received_day, received_time, subject, body, links}
 
     `timezone` is the user's time zone, by its name in the tz database; `received_day` and `received_time` are the day and the time of day ("HH:MM") the message was
-    received there, whatever the clock of the machine this runs on. Which messages were dealt with is the caller's
-    to keep: the client writes no file of its own but its log. In memory it keeps the messages of its last search of
-    the server, and asks the server again only when none of them is left for the caller: one search for a run of
-    messages, not one for each. The log, `mail.jsonl`, has ids and counts, no text.
+    received there, whatever the clock of the machine this runs on. The caller keeps track of which messages were
+    handled; the client writes no file except its log. The client keeps the messages of its last server search in
+    memory and searches again only when none is left for the caller, so a run of messages costs one search. The log,
+    `mail.jsonl`, has ids and counts, no text.
     """
 
     def __init__(self, tool: str, connect: Callable[[], Any], where: str, state: Path, days: int, max_messages: int,
@@ -205,8 +239,8 @@ class Mailbox:
         try:
             self._zone = ZoneInfo(timezone)
         except (ZoneInfoNotFoundError, ValueError, TypeError):
-            raise Problem("no_client", f"tool {tool}: `timezone` is the name of a time zone in the tz database, such as "
-                                       f"America/New_York or Europe/Berlin; `{timezone}` is none") from None
+            raise Problem("no_client", f"tool {tool}: `timezone` must be the name of a time zone in the tz database, such as "
+                                       f"America/New_York or Europe/Berlin. `{timezone}` is not one.") from None
 
     def _recent(self, **conditions: Any) -> list[dict[str, Any]]:
         try:
@@ -259,7 +293,7 @@ class OwnGoogleCalendar(GoogleCalendar):
     The permission asked of Google covers calendars this application created, and no other. `calendar_name` is the
     calendar's name: it is created at the first write, and a changed name makes a second calendar. `mark` is written
     at the end of every entry's description. `file` names the records kept in the state folder: the calendar's id,
-    the entries by key, the history. Read from those records, never from Google.
+    the entries by key, the history. `entries()` reads those records, never Google.
 
     entries()                the entries this system wrote, by key
     upsert(key, title=, start=, end=, description=)   "created" or "updated"
@@ -291,7 +325,7 @@ class OwnGoogleCalendar(GoogleCalendar):
             try:
                 self._call("DELETE", f"/calendars/{_q(calendar_id)}/events/{_q(made['event_id'])}")
             except EntryGone:
-                pass                                         # deleted by hand on Google: the record is dropped all the same
+                pass                                         # deleted by hand on Google: the record is dropped anyway
         except CalendarUnavailable as problem:
             raise self._failed(problem) from None
         _forget(self, key, calendar_id, "deleted")
@@ -318,7 +352,7 @@ def google_calendar(tool: str, project: Project, client: dict[str, Any], state: 
     try:
         ZoneInfo(str(client["timezone"]))
     except (ZoneInfoNotFoundError, ValueError):
-        raise Problem("no_client", f"tool {tool}: `timezone` is the name of a time zone in the tz database; `{client['timezone']}` is none") from None
+        raise Problem("no_client", f"tool {tool}: `timezone` must be the name of a time zone in the tz database. `{client['timezone']}` is not one.") from None
     calendar = OwnGoogleCalendar(auth, state / _name(tool, client["file"]), name=str(client["calendar_name"]), timezone_name=str(client["timezone"]),
                                  system=str(client["mark"]), cleanup_hint="", log=AccessLog(state / "calendar.jsonl"), **({"fetch": fetch} if fetch else {}))
     calendar.sign_in_command = sign_in_command(project)
@@ -336,7 +370,7 @@ class Clock:
         try:
             self._zone = ZoneInfo(timezone)
         except (ZoneInfoNotFoundError, ValueError, TypeError):
-            raise Problem("no_client", f"tool {tool}: `timezone` is the name of a time zone in the tz database; `{timezone}` is none") from None
+            raise Problem("no_client", f"tool {tool}: `timezone` must be the name of a time zone in the tz database. `{timezone}` is not one.") from None
 
     def today(self) -> str:
         return datetime.now(self._zone).date().isoformat()
@@ -357,7 +391,7 @@ class TextFile:
 
 
 TOKENIZERS = {"porter": "porter unicode61", "unicode61": "unicode61"}     # the setup's word -> SQLite's tokenizer
-INDEX_FORM = 2                                                            # the columns of the index; an index of another form is made again
+INDEX_FORM = 2                                                            # version of the index's columns; an index of another version is rebuilt
 
 
 class Documents:
@@ -370,8 +404,8 @@ class Documents:
     whose name ends with one of `extensions`; a file or folder whose name begins with a dot (`.obsidian`, `.git`) is
     not read. Each file is read as paragraphs (a blank line ends one), and paragraphs that follow each other are
     joined into a chunk of at most `block_chars` characters; a longer paragraph is a chunk by itself, never cut. In a
-    chunk's text a run of spaces or line breaks is one space. A file is read as UTF-8; a byte that is not is read
-    as the character U+FFFD, and nothing else says so. `tokenizer` is how words are matched: `porter` reads
+    chunk's text a run of spaces or line breaks is one space. A file is read as UTF-8; an invalid byte is silently
+    read as the character U+FFFD. `tokenizer` is how words are matched: `porter` reads
     English words by their stem ("factions" finds "faction"); `unicode61` matches words as written, in any language.
     The index is the file `file` in the state folder (SQLite full-text search), made at the first call and again when
     a file was added, removed or changed. Nothing leaves this machine.
@@ -422,7 +456,7 @@ class Documents:
     def _files(self) -> list[Path]:
         found = []
         for root, folders, names in os.walk(self._folder):
-            folders[:] = [name for name in folders if not name.startswith(".")]          # never walked into
+            folders[:] = [name for name in folders if not name.startswith(".")]          # hidden folders are not read
             found += [Path(root) / name for name in names if not name.startswith(".") and Path(name).suffix.lower() in self._extensions]
         return sorted(found)
 
@@ -461,7 +495,7 @@ class Documents:
             yield document_id, title, document_id, "", chunks
 
     def _open(self) -> sqlite3.Connection:
-        """The index, made again when the documents, or the settings it was made with, are not the ones now."""
+        """Open the index, rebuilt first when the documents or its settings changed."""
         made_from = self._made_from()
         index = sqlite3.connect(self._index)
         index.execute("create table if not exists made_from (what text)")
@@ -606,7 +640,7 @@ class DocumentDb(Documents):
     table `documents(document_id, title, source, date, text, ...)`: one row for each document; `date` is
     year-month-day, or "" for none; `source` is where the document is found, a text. Nothing here knows who wrote
     the file (scripts/load_arxiv.py writes one). The index is the file `file` in the state folder, made at the first
-    call and again when the database file changed: one file is looked at, not each document. A document's text is
+    call and again when the database file's size or modification time changes. A document's text is
     split into chunks as a file's is, and its title is searched as well as its text. The methods and a chunk are
     those of `documents`; a chunk also has `date` when its document has one.
 
@@ -619,8 +653,8 @@ class DocumentDb(Documents):
     def __init__(self, tool: str, database: Path, index: Path, block_chars: Any, tokenizer: Any, overview: Any, not_before: Any,
                  recency_boost: Any) -> None:
         if not database.is_file():
-            raise Problem("no_client", f"tool {tool}: the database {database} does not exist; a loader script writes it "
-                                       f"(for arXiv abstracts: python scripts/load_arxiv.py --category cs.AI --since DATE)")
+            raise Problem("no_client", f"tool {tool}: the database {os.path.normpath(database)} does not exist; a loader script writes it "
+                                       f"(for arXiv abstracts, about ten minutes: python scripts/load_arxiv.py --category cs.AI --since 2025-11-14)")
         if not (isinstance(block_chars, int) and block_chars > 0):
             raise Problem("no_client", f"tool {tool}: `block_chars` is a whole number above 0")
         if tokenizer not in TOKENIZERS:
@@ -689,7 +723,8 @@ KEYS = {"web": (), "scripted": ("answers",), "endpoint": ("prompts",), "imap": (
 
 def build_tools(project: Project, web: Callable[[str], Any], state: Path | str | None = None) -> dict[str, Any]:
     """One object for each tool of the setup in force. `web(tool name)` gives the object for a client of kind `web`.
-    `state` is the state folder: a client's own log and files are there; a client that needs one is refused without."""
+    `state` is the state folder, which holds each client's log and files. Without it, a client that keeps files
+    raises Problem."""
     tools: dict[str, Any] = {}
     state = Path(state) if state else None
     for name, spec in project.tools.items():

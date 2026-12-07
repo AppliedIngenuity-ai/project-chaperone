@@ -1,0 +1,5 @@
+# Made-up. One ordinary request.
+requests:
+  - subject: "Refund for a kettle"
+    message: "Hello, the kettle arrived broken. Please refund me."
+    receipt: "Lamp and Kettle Co. Order 1042. Customer C-17. Product KETTLE-1. Total 49.00. Date 2026-11-20. Thank you!"

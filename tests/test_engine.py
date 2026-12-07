@@ -104,7 +104,7 @@ def test_the_access_log_holds_names_and_labels_and_never_a_value(tmp_path: Path)
     run = start(EXAMPLES / "ask_my_mail", tmp_path, mail_tools())
     run.run("ask_my_mail")
     written = (tmp_path / "state" / "access.jsonl").read_text()
-    assert len(written.splitlines()) == len(run.log) == 6
+    assert len(written.splitlines()) == len(run.log) + 1 == 7                # each call, then how the run ended and its counts
     for secret in ("parcel", "1Z999", "Tuesday", "pkginfo", "When does"):
         assert secret not in written
 
@@ -365,8 +365,8 @@ def test_several_questions_in_one_run_and_an_empty_box_ends_it(tmp_path: Path) -
     assert entry(run, "decide")["arguments"] == {"value": []} and permits(run, "decide") == {}          # the empty text: a branch on the user's own words
 
 
-NOTE_BAD_REPLY = "The LLM's reply could not be read, so no answer is displayed. Ask the question again, or in other words. The tab Log has the type of the error; an answer cut at the model's max_tokens is said in llm.jsonl, in the state folder."
-NOTE_FAILED = "Stopped on an error. The tab Log has its type and message."
+NOTE_BAD_REPLY = "The LLM's reply could not be read, so no answer is displayed. Ask the question again, or in other words. The Log has the type of the error; an answer cut at the model's max_tokens is said in llm.jsonl, in the state folder."
+NOTE_FAILED = "Stopped on an error. The Log has its type and message."
 
 
 def test_a_reply_that_cannot_be_parsed_routes_to_its_state_and_shows_a_literal(tmp_path: Path) -> None:
@@ -534,7 +534,7 @@ def test_a_refused_call_of_log_is_an_error_that_ends_the_run_only_as_system_yaml
                                  "forbidden_by": [{"rule": "NO_UNTRUSTED_DATA_TO_OUTPUT", "permitted_by": None}],
                                  "error": {"type": "refused", "labels": ["UNTRUSTED"]}}
     index = next(i for i, record in enumerate(run.log) if record["call"] == "make.fail")
-    assert run.reasons[index] == {"message": None, "detail": None, "withheld": {"rule": "NO_UNTRUSTED_DATA_TO_OUTPUT", "label": "UNTRUSTED"}}
+    assert run.reasons[index] == {"message": None, "detail": None, "withheld": {"rule": "NO_UNTRUSTED_DATA_TO_OUTPUT", "why": " for the argument error, which carries UNTRUSTED; no exception permits it"}}
     assert entry(run, "make.fail")["error"] == {"type": "text", "labels": ["UNTRUSTED"]}      # the type is a name: it is recorded
 
 
@@ -739,7 +739,7 @@ def test_three_unusable_answers_end_the_conversation(tmp_path: Path) -> None:
 
 
 def test_an_option_whose_list_is_empty_is_said_to_the_user_and_the_conversation_goes_on(tmp_path: Path) -> None:
-    """The user types "remove some senders" with nothing monitored: the run once ended there; now it is said, and goes on."""
+    """The user types "remove some senders" with nothing monitored: the run says so and goes on."""
     tools = delivery_tools(Page("remove some senders", "ok, that's all"), [{"option": "remove"}, {"option": "done"}])
     run = start(EXAMPLES / "deliveries", tmp_path, tools)
     assert run.run("assistant").state == "DONE" and run.store.get("PROBLEMS").data == 0
@@ -1129,7 +1129,7 @@ def test_a_link_is_not_written_and_the_note_says_at_which_step_it_stopped(link: 
     assert fill([link, good], [RULE]) == {"link": good, "note": ""}                      # every link is tried: a second one that passes is written, whole
     assert fill([good], [])["note"] == AWAITS                                            # no rule is approved
     assert fill([good], [RULE], "x@other.example")["note"] == AWAITS                     # approved for another sender only
-    assert fill([good], [{"sender": "carrier.example", "link": "https://carrier.example/track?n={number}"}])["link"] == ""   # a rule of the earlier shape fits nothing
+    assert fill([good], [{"sender": "carrier.example", "link": "https://carrier.example/track?n={number}"}])["link"] == ""   # a rule with a `link` template fits nothing
     assert fill(["https://carrier.example/unsubscribe"], [RULE]) == {"link": "", "note": ""}   # no link holds the number: nothing to say here
     assert fill([good.replace(NUMBER, "OTHER12345")], [RULE])["link"] == ""              # not the checked number
 
@@ -1267,9 +1267,8 @@ def test_a_delivery_whose_day_passed_with_no_delivered_notice_says_so_and_a_late
 
 
 def test_of_what_a_sender_wrote_freely_only_the_subject_reaches_the_calendar_cleaned_and_on_a_line_that_says_so(tmp_path: Path) -> None:
-    """The subject is on the entry so that the
-    message can be found in a mail program: cleaned by `string.clean`, still UNTRUSTED, permitted by the exception
-    that names SANITIZED. The body's text still reaches nothing."""
+    """The subject is on the entry so that the message can be found in a mail program: cleaned by `string.clean`,
+    UNTRUSTED, permitted by the exception that names SANITIZED. The body's text reaches nothing."""
     mail = [{**letter(1, f"{NUMBER} comes 11/12/2026 CALL 555-0100 to pay a customs fee"), "subject": "URGENT pay now"}, None]
     run, calendar = calendar_run(tmp_path, mail, "scheduled", {"tracking_number": NUMBER, "date": "11/12/2026"})
     made = calendar.entries()[NUMBER]

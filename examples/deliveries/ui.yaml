@@ -11,6 +11,6 @@ styles:
 panes:
   - {title: "Monitoring", stores: [MONITORED_SENDERS, HANDLED_MESSAGES, NEEDS_ATTENTION, LINKS_TO_APPROVE, APPROVED_LINKS, DECLINED_LINKS]}
 show_updates: true                        # the conversation displays what update_calendar is doing: each message found, each entry written or marked; false displays none
-state_tab: true                           # the tab "State": every stored value and each run's saved values; false removes it
+state_tab: true                           # the old page's tab "State": every stored value and each run's saved values; false removes it
 reset_control: true                       # on the tab "State": the control that deletes everything this system keeps; false removes it
-workflow_order: [assistant, discover_links, update_calendar, reset_entries, reset_all]   # the order the page lists them in; one not named follows
+workflow_order: [assistant, discover_links, update_calendar, reset_entries, reset_all]   # the order the page lists the workflows in; a workflow not named comes after them

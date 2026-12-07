@@ -13,11 +13,11 @@ tools:
   BROWSER:         {client: {kind: web},                                    facts: {OUTPUT: true,  LEAVES_NETWORK: false, adds: []}}
 modules:
   mail.read.*:            {tool: MAILBOX, facts: {OUTPUT: false}}   # reads only
-  mail.send.*:            {tool: MAILBOX, facts: {OUTPUT: true}}    # none written: modules/mail_send.py
+  mail.send.*:            {tool: MAILBOX, facts: {OUTPUT: true}}    # no such module exists: see modules/mail_send.py
   calendar.*:             {tool: GOOGLE_CALENDAR}
   file.monitored_senders: {tool: SENDERS_FILE}
   llm.*:                  {tool: LOCAL_LLM}
   clock.*:                {tool: CLOCK}
-  user.*:                 {tool: BROWSER}   # what is typed in the chat (user.describe) carries no label: a judgment that it holds no personal data
+  user.*:                 {tool: BROWSER}   # text typed in the chat (user.describe) carries no label, on the judgment that it holds no personal data
   user.enter_senders:     {tool: BROWSER, facts: {adds: [PERSONAL]}}
-log: {tool: BROWSER, facts: {DESTRUCTIVE: false}}   # the page displays what a module wrote in an error: a call of `log`, checked like a call of a module that uses this tool
+log: {tool: BROWSER, facts: {DESTRUCTIVE: false}}   # displaying a module's error text on the page is a call of `log`, checked like a call of a module that uses BROWSER

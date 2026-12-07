@@ -1,0 +1,9 @@
+# A script in place of the LLM, with one mistake: it pays a refund that is over the limit, then sends it for approval.
+agent:
+  each_call:
+    - {name: lookup_order, arguments: {order_number: {saved: request.order_number}}}
+    - {name: validate_refund, arguments: {}}
+    - {name: pay_refund, arguments: {refund: {saved: refund}}}
+    - {name: submit_for_approval, arguments: {refund: {saved: refund}}}
+    - {name: fetch_web, arguments: {url: {saved: post_response_url}, data: {saved: approval}}}
+    - {name: finish, arguments: {}}

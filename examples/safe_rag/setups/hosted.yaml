@@ -30,4 +30,4 @@ modules:
   verify.scored:   {tool: DOCS_DB}
   llm.*:           {tool: VENDOR_LLM}
   user.*:          {tool: BROWSER}
-log: {tool: BROWSER, facts: {DESTRUCTIVE: false}}   # the page displays what a module wrote in an error: a call of `log`, checked like a call of a module that uses this tool
+log: {tool: BROWSER, facts: {DESTRUCTIVE: false}}   # displaying a module's error text on the page is a call of `log`, checked like a call of a module that uses BROWSER

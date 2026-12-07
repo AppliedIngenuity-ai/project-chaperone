@@ -15,12 +15,13 @@ from typing import Any, Collection, Iterable, Iterator, Mapping
 
 Path = tuple[str | int, ...]
 SCALARS = (str, int, float, bool, type(None))
+DEEPEST = 100                                                # the deepest nesting of lists and dictionaries accepted in incoming data
 _STEP = re.compile(r"\.?([A-Za-z_]\w*)|\[(\d+)\]")
 
 
 class Problem(Exception):
     """A value, a request or a store operation that the rules of the specification refuse. `type` is the error's
-    type name; the workflow engine (step 3) turns a Problem into an error value."""
+    type name; chaperone.engine turns a Problem into an error value."""
 
     def __init__(self, type: str, message: str) -> None:
         super().__init__(message)
@@ -35,6 +36,8 @@ def parse_path(text: str) -> Path:
         step = _STEP.match(text, position)
         if step is None or (position == 0 and text.startswith(".")):
             raise Problem("no_such_part", f"`{text}` is not a path: a path is field names and list indices, a.b[2]")
+        if step.group(2) is not None and len(step.group(2)) > 18:
+            raise Problem("no_such_part", "a list index has more than 18 digits")
         out.append(step.group(1) if step.group(1) is not None else int(step.group(2)))
         position = step.end()
     return tuple(out)
@@ -45,22 +48,30 @@ def show_path(path: Path) -> str:
     return text.lstrip(".") or "the whole value"
 
 
+def too_deep(data: Any, left: int = DEEPEST) -> bool:
+    """Whether more than `left` lists and dictionaries of `data` are nested. A module's result and a server's reply are
+    tested on arrival, because a value nested without limit cannot be copied or written."""
+    inner = data.values() if isinstance(data, dict) else data if isinstance(data, list) else None
+    return inner is not None and (left == 0 or any(too_deep(one, left - 1) for one in inner))
+
+
 def scalar_paths(data: Any, prefix: Path = ()) -> Iterator[Path]:
     """The path of every scalar part of `data`. Data that is not a scalar, a list or a dictionary with text keys is
     refused: a value is what a configuration file could write."""
     if isinstance(data, dict):
         for key, inner in data.items():
             if not isinstance(key, str):
-                raise Problem("not_a_value", f"a dictionary key is {key!r}; a key is a text")
+                raise Problem("not_a_value", f"a dictionary key is of the type {type(key).__name__}; a key is a text")
             yield from scalar_paths(inner, prefix + (key,))
     elif isinstance(data, list):
         for index, inner in enumerate(data):
             yield from scalar_paths(inner, prefix + (index,))
     elif isinstance(data, SCALARS):
+        if isinstance(data, int) and data.bit_length() > 14000:          # Python cannot write it as text
+            raise Problem("not_a_value", "a whole number has more than 4,200 digits")
         yield prefix
     else:
-        raise Problem("not_a_value", f"{type(data).__name__} at {show_path(prefix)}: a value is a scalar, a list or a "
-                                     f"dictionary")
+        raise Problem("not_a_value", f"{type(data).__name__}: a value is a scalar, a list or a dictionary")
 
 
 def _at(data: Any, path: Path) -> Any:
@@ -194,18 +205,21 @@ def apply_requests(value: Value, requests: Iterable[Request], whole: Mapping[str
     """P4. Each request (path, label, value) is applied to that part and every part within it, if the module's
     declaration states it: `whole` holds the (label, value) pairs declared for any part of the result, `by_part`
     those declared for one named top field. A request the declaration does not state, or whose path names no part,
-    refuses the call: Problem of type `bad_request`, and no label is changed."""
-    out = value
+    refuses the call: Problem of type `bad_request`, and no label is changed. The message names the label only if the
+    declaration states it, and repeats nothing else the module wrote, because that text can be untrusted data."""
+    out, known = value, set(whole).union(*by_part.values())
     for written, label, wanted in requests:
-        path = parse_path(written)
+        said = f"a request for {label}" if label in known else "a request for a label its declaration does not have"
+        try:
+            path = parse_path(written)
+        except Problem:
+            raise Problem("bad_request", f"{said} has a path that is not one") from None
         top = path[0] if path and isinstance(path[0], str) else None
         declared = whole.get(label) is wanted or (top is not None and by_part.get(top, {}).get(label) is wanted)
         if not declared:
-            raise Problem("bad_request", f"the request ({show_path(path)}, {label}, {'true' if wanted else 'false'}) "
-                                         f"is not stated in the module's declaration")
+            raise Problem("bad_request", f"{said} is not stated in the module's declaration, for that part and that value")
         if not value.has_part(path):
-            raise Problem("bad_request", f"the request ({show_path(path)}, {label}, {'true' if wanted else 'false'}) "
-                                         f"names no part of the result")
+            raise Problem("bad_request", f"{said} names no part of the result")
         out = out.set_label(path, label, wanted)
     return out
 

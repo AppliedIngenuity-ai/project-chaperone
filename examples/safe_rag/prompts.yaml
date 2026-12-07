@@ -1,4 +1,4 @@
-# The prompt of the LLM module. The key is the method the module calls on its tool. `{name}` is replaced by the
+# The prompts of the LLM modules. The key is the method the module calls on its tool. `{name}` is replaced by the
 # argument of that name: a text as written, anything else as JSON. `answer` is `json` or `text`.
 ask:
   answer: text
@@ -26,8 +26,8 @@ ask:
     Chunks:
     {chunks}
 
-# The prompt of llm.answer_with_concepts (the workflow multi_pass): as `ask`, with one more key,
-# `key_concepts`, `relevant` in order of usefulness, {overview}, what the documents are (the setup's `overview`), and
+# The prompt of llm.answer_with_concepts (the workflows single_pass and multi_pass): as `ask`, with
+# `relevant` in order of usefulness, {overview}, what the documents are (the setup's `overview`), and
 # {note}, what the workflow says about these chunks ("" in the first round).
 ask_with_concepts:
   answer: text
@@ -101,9 +101,9 @@ judge_relevance:
     Chunks:
     {chunks}
 
-# The prompt of llm.read_question (the workflow multi_pass, before its first search): the question alone, with
-# what the documents are and how many chunks hold each of its words. What it gives never replaces the question: it
-# is searched for as well.
+# The prompt of llm.read_question (the workflows single_pass and multi_pass, before the first search): the question
+# alone, with what the documents are and how many chunks hold each of its words. What it gives never replaces the
+# question: both are searched for.
 read_question:
   answer: json
   system: |

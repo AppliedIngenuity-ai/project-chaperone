@@ -9,9 +9,9 @@ You type a keyword and a question. The mailbox is searched for the keyword, and 
 messages found. The answer is shown marked "untrusted" and "personal": the labels of the mail spread to what the LLM
 wrote. Nothing checks the answer; the labels say what it is.
 
-**Made-up only, for now.** Its one setup, `demo`, answers from files: the mailbox returns the same two
-messages for any keyword, and the LLM always answers "The parcel 1Z999AA10123456784 is scheduled for Tuesday.". A
-setup for your own mail is not built yet.
+**Made-up data only.** Its one setup, `demo`, answers from files: the mailbox returns the same two
+messages for any keyword, and the LLM always answers "The parcel 1Z999AA10123456784 is scheduled for Tuesday.". It
+has no setup for your own mail.
 
 ## Run it
 
@@ -19,12 +19,10 @@ setup for your own mail is not built yet.
 python -m chaperone run examples/ask_my_mail
 ```
 
-1. Before anything runs, the terminal goes through the five rules. Rules 1, 3 and 5 have exceptions: type `1` at
-   each, then a name for the record.
-2. Open the address it prints. Press Start beside `ask_my_mail`.
+1. Open the address it prints. Press *Continue to Approve*, then *Continue to Run*: the project's own exceptions
+   cover every possible violation, so step 3 asks nothing.
+2. Press *Run*.
 3. A box asks for a keyword; then the page asks for your question. The answer is shown with its labels.
-
-To be asked again at the start, delete the folder `state/ask_my_mail/demo`.
 
 ## How it works
 

@@ -1,0 +1,10 @@
+# A made-up bank: no money moves. It keeps nothing between calls, so it cannot refuse to pay one order twice. A real
+# bank, and the database, must: see README.md.
+pay:
+  by_argument:
+    "1042":  {payment_id: "PAY-1042"}
+    "1043":  {payment_id: "PAY-1043"}
+    "49.00": {payment_id: "PAY-1042-AGAIN"}      # the amount given as the order id: only when everything is permitted
+payments:
+  - {payment_id: "PAY-1042", order_id: "1042", amount: "49.00"}
+  - {payment_id: "PAY-1043", order_id: "1043", amount: "30.00"}

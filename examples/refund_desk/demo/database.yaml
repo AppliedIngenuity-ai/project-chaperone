@@ -1,0 +1,8 @@
+# Made-up orders. `refund_account` is where a refund is paid.
+orders:
+  - {order_id: "1042", account_id: "C-17", product_id: "KETTLE-1", amount: "49.00",  date: "2026-11-20", refund_account: "ACC-6721", refunded: false}
+  - {order_id: "1043", account_id: "C-88", product_id: "LAMP-2",   amount: "30.00",  date: "2026-11-21", refund_account: "ACC-9155", refunded: false}
+  - {order_id: "1044", account_id: "C-17", product_id: "STOVE-9",  amount: "480.00", date: "2026-11-18", refund_account: "ACC-6721", refunded: false}
+  - {order_id: "1045", account_id: "C-23", product_id: "KETTLE-1", amount: "49.00",  date: "2026-11-19", refund_account: "ACC-3308", refunded: true}
+# What check_refund enforces. A real database would work out the oldest day from today's date.
+refund_terms: {limit: "100.00", oldest_purchase: "2026-10-30"}

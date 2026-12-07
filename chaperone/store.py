@@ -18,8 +18,8 @@ from .values import Path, Problem, Value
 
 class Store:
     def __init__(self, file: str | FilePath, declared: Mapping[str, Any]) -> None:
-        """`declared` is the `stores:` section of system.yaml. A name kept in `file` that is no longer declared is
-        refused, not dropped: Problem of type `store_not_declared`."""
+        """`declared` is the `stores:` section of system.yaml. A name kept in `file` that is not declared raises
+        Problem `store_not_declared`; its value is never dropped silently."""
         self.file = FilePath(file)
         self._lock = threading.Lock()
         self._values: dict[str, Value] = {name: Value.of(first) for name, first in declared.items()}
@@ -66,7 +66,7 @@ class Store:
             self._write()
             return Value.build({"removed": removed, "absent": absent})
 
-    # ---- inside ----------------------------------------------------------------------------------------------------
+    # ---- internal --------------------------------------------------------------------------------------------------
     def _known(self, name: str) -> Value:
         if name not in self._values:
             raise Problem("store_not_declared", f"the store {name} is not declared in system.yaml under `stores`")

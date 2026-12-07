@@ -1,0 +1,88 @@
+# Every sentence about an attempt of the agent, for each reader: the LLM that chooses (`chosen_by`), the page and the
+# log. The Log also has the framework's own message of each error. Change any sentence. `{name}` is a fact the framework fills in; the project does not load when a sentence is
+# missing, or names a fact its reader may not be told. `{call}` holds the LLM's own text: only the LLM is told it.
+# Definitions: docs/specification.md, 2.12.
+notices:
+  refused:              # a rule forbids the call; it was not made
+    chosen_by: "Your call {call} was refused and was not made: {reason}."
+    page: "{tool} was refused and was not made: {reason}."
+    log: "{reason}"
+  not_permitted:        # a rule forbids every call of this tool
+    chosen_by: "Your call {call} was refused and was not made. You are not permitted to call {tool}."
+    page: "{tool} was refused and was not made: {reason}."
+    log: "{reason}"
+  error:                # the call was made and failed
+    chosen_by: "Your call {call} was made and failed. It may have had an effect."
+    page: "{tool} was called and failed: {error}. It may have had an effect."
+    log: "{error}"
+  listed_error:         # the same, and the tool's `errors` lists the type of the error
+    chosen_by: "Your call {call} was made and failed: {error}. It may have had an effect."
+    page: "{tool} was called and failed: {error}. It may have had an effect."
+    log: "{error}"
+  choice_refused:       # a rule forbids asking the LLM, or acting on its choice
+    chosen_by: "No tool was called: a rule stopped the last choice."
+    page: "No tool was called: {reason}."
+    log: "{reason}"
+  no_choice:            # the LLM gave no answer
+    chosen_by: "No tool was called: the last request for a choice ended in an error."
+    page: "No tool was called: the request for a choice ended in an error ({error})."
+    log: "{error}"
+  bad_condition:
+    chosen_by: "No tool was called: the condition for offering {tool} could not be read."
+    page: "No tool was called: the condition for offering {tool} is neither true nor false."
+    log: "the condition for offering {tool} is neither true nor false"
+  nothing_offered:
+    chosen_by: "No tool was offered."
+    page: "No tool could be offered to the LLM."
+    log: "no tool could be offered"
+  too_long:
+    chosen_by: "No tool was called: the last request for a choice was too long."
+    page: "The LLM was not asked: the request would be too long ({reason})."
+    log: "{reason}"
+  invalid_choice:
+    chosen_by: "No tool was called: your last answer was not one tool call."
+    page: "The LLM's answer was not a tool call."
+    log: "the answer was not a tool call"
+  invalid_tool:
+    chosen_by: "Your call {call} was not made: that tool was not offered then."
+    page: "The LLM chose a tool that was not offered."
+    log: "a tool that was not offered"
+  invalid_arguments:
+    chosen_by: "Your call {call} was not made: {reason}."
+    page: "{tool} was not called: {reason}."
+    log: "{reason}"
+  no_such_value:
+    chosen_by: "Your call {call} was not made: {reason}."
+    page: "{tool} was not called: {reason}."
+    log: "{reason}"
+
+words:                  # what the facts above are built from: one text for every reader, or one for each
+  lacks: "{argument} is {source} and does not carry {labels}"
+  lacks_in_part: "not every part of {argument}, which is {source}, carries {labels}"
+  carries: "{argument} is {source} and carries {labels}"
+  absent: "{argument} is not given, or is empty"
+  not_named: "{argument} may not be given"
+  forbidden: "{rule} forbids every call of it"
+  also: "; "
+  either: ", or "
+  from_choice: {chosen_by: "text you wrote", page: "text the LLM wrote", log: "text the LLM wrote"}
+  from_file: "set by the workflow file"
+  from_saved: {chosen_by: "the saved value {name}", page: "{name}", log: "the saved value {name}"}    # the page writes `$` before its text
+  source: "{argument}: {source} ({labels})"
+  missing: "{argument} is not given"
+  unknown: "an argument is given that the tool does not take from you"
+  nested: "{argument} has a saved value's name inside another value; a name is the whole argument"
+  empty_inside: "{argument} has an empty list or dictionary inside it"
+  no_value: "{argument} names a saved value that is not there or cannot be used"
+  too_long: "{lengths} characters; the limit for all of them is {limit}"
+  # What the LLM is told at every turn: what each tool needs, and which labels each saved value carries.
+  needs: "Needs: {needs}."
+  argument_needs: "{argument} {condition}"
+  every_part: "every part of every argument {condition}"
+  carrying: "carrying {labels}"
+  not_carrying: "not carrying {labels}"
+  must_not_give: "{argument} not given"
+  never: "No call of this tool is permitted."
+  labels: "carries {labels}"
+  labels_differ: "common to every part: {labels}; its parts carry different labels"
+  no_label: "no label"

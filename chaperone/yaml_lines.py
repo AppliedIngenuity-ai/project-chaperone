@@ -45,8 +45,8 @@ FALSE_WORDS = {"false", "False", "FALSE"}
 NULL_WORDS = {"null", "Null", "NULL", "~", ""}
 YAML_TAG = "tag:yaml.org,2002:"
 MERGE = YAML_TAG + "merge"
-# A plain value that is text here and something else to plain YAML, by the tag plain YAML gives it: what plain YAML
-# reads, and what to write to mean that.
+# The tag plain YAML gives a plain value that this loader reads as text -> (what plain YAML reads, what to write
+# instead).
 PLAIN_YAML_READS = {
     YAML_TAG + "bool": ("true/false", "write true or false"),
     YAML_TAG + "int": ("a number", "write the number as JSON does (12, 0.5, 5e-3)"),

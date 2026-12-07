@@ -1,0 +1,22 @@
+# What `python -m chaperone start` lists on the page's first step. A folder is written from this file's own folder.
+# Each project opens under its setup demo, where everything is made up. safe_rag has no setup demo: it opens under its
+# setup local, with real documents and your LLM server (configs/llm/local.yaml), and its scenarios choose the documents.
+projects:
+  - folder: examples/simple_refund
+    name: "Simple refund"
+    description: "One AI agent with seven tools handles a refund. Four scenarios: an ordinary refund, a mistake, a hacked AI, and a hallucinated amount."
+  - folder: examples/refund_desk
+    name: "Refund desk"
+    description: "The same job with more checks: the receipt is validated, and the bank's own record is what is posted."
+  - folder: examples/deliveries
+    name: "Deliveries"
+    description: "Delivery notices in a mailbox become calendar entries."
+  - folder: examples/share_notes
+    name: "Share notes"
+    description: "Notes are shared with the people the user picks."
+  - folder: examples/ask_my_mail
+    name: "Ask my mail"
+    description: "Questions answered from a mailbox."
+  - folder: examples/safe_rag
+    name: "Safer RAG"
+    description: "An LLM answers a question from documents: the Federalist Papers, or arXiv abstracts. Real documents, and it needs your LLM server."

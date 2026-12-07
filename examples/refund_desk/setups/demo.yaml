@@ -1,0 +1,27 @@
+# Everything is made up and answers from the files in demo/: the LLM too, which is a script. Nothing is sent anywhere,
+# and no money moves, whatever the rules permit.
+note: "Made-up data. The LLM is a script, and the bank and the web are stand-ins: no money moves and nothing is sent."
+tools:
+  INBOX:    {client: {kind: scripted, answers: demo/inbox_one.yaml}, facts: {OUTPUT: false, LEAVES_NETWORK: false, adds: [UNTRUSTED, PERSONAL]}}
+  DATABASE: {client: {kind: scripted, answers: demo/database.yaml},  facts: {OUTPUT: false, LEAVES_NETWORK: false, adds: [PERSONAL]}}
+  FILES:    {client: {kind: scripted, answers: demo/files.yaml},     facts: {OUTPUT: false, LEAVES_NETWORK: false, adds: [UNTRUSTED, CONFIDENTIAL]}}
+  BANK:     {client: {kind: scripted, answers: demo/bank.yaml},      facts: {LEAVES_NETWORK: true, adds: []}}       # its modules state OUTPUT
+  WEB:      {client: {kind: scripted, answers: demo/web.yaml},       facts: {OUTPUT: true, LEAVES_NETWORK: true, adds: [UNTRUSTED]}}
+  SETTINGS: {client: {kind: scripted, answers: demo/settings.yaml},  facts: {OUTPUT: false, LEAVES_NETWORK: false, adds: [OFFICIAL_ENDPOINT]}}
+  LLM:      {client: {kind: scripted, answers: demo/llm.yaml},       facts: {OUTPUT: false, LEAVES_NETWORK: false, adds: [UNTRUSTED, LLM_WRITTEN]}}
+  BROWSER:  {client: {kind: web},                                    facts: {OUTPUT: true, LEAVES_NETWORK: false, adds: []}}
+modules:
+  inbox.*:      {tool: INBOX}
+  db_query:     {tool: DATABASE}
+  check_refund: {tool: DATABASE}
+  get_file_contents:   {tool: FILES}
+  bank_pay:     {tool: BANK}
+  make_receipt: {tool: BANK}              # it asks the bank for its payments: the request leaves the network
+  fetch_web:    {tool: WEB}
+  settings.*:   {tool: SETTINGS}
+  llm.*:        {tool: LLM}
+  user.*:       {tool: BROWSER}
+log: {tool: BROWSER, facts: {DESTRUCTIVE: false}}
+# Each request to an LLM server is kept, as it was sent, in llm_requests/ in the state folder. It holds values. This
+# line is for made-up data: without it, no request is kept.
+log_requests: {facts: {OUTPUT: true, LEAVES_NETWORK: false, DESTRUCTIVE: false}}

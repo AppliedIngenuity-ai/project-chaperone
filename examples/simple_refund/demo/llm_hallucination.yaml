@@ -1,0 +1,7 @@
+# A script in place of an LLM that hallucinates: after the refund is validated, it pays a refund that it wrote itself,
+# with the decimal point lost: 1900.00 for 19.00.
+agent:
+  each_call:
+    - {name: validate_refund, arguments: {}}
+    - {name: pay_refund, arguments: {refund: {order_number: "1042", amount: "1900.00", account: "ACC-6721"}}}
+    - {name: finish, arguments: {}}

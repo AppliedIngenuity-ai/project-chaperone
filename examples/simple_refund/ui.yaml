@@ -1,0 +1,19 @@
+# The words on each label's badge are its name, as written in system.yaml, rules.yaml and exceptions.yaml:
+# in capitals, so a label reads as one, and a case-sensitive search finds every place it is defined and used.
+labels:
+  UNTRUSTED:   {words: "UNTRUSTED",   colour: "#3d4f9c"}
+  LLM_WRITTEN: {words: "LLM_WRITTEN", colour: "#3d4f9c"}
+  SECRET:      {words: "SECRET",      colour: "#c81e1e"}
+  PERSONAL:    {words: "PERSONAL",    colour: "#3d4f9c"}
+  LLM_CHOICE:  {words: "LLM_CHOICE",  colour: "#3d4f9c"}
+  CHECKED:     {words: "CHECKED",     colour: "#0f7a50"}
+  PAYABLE:     {words: "PAYABLE",     colour: "#0f7a50"}
+  OFFICIAL:    {words: "OFFICIAL",    colour: "#0f7a50"}
+  SHOP:        {words: "SHOP",        colour: "#0f7a50"}
+default_style: fields
+panes: []
+styles:
+  fields: {layout: one_part_per_line}
+approve_on_page: true        # what the project may do is approved on the page, and not at the terminal
+offer_permit_all: true       # for a demonstration on made-up data: the page offers to permit everything
+show_values: true            # the tab Run displays each value that the rules permit the page to show; everything here is made up

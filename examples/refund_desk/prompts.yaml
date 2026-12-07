@@ -1,0 +1,37 @@
+# What is sent to the LLM, and in which order: docs/llm-requests.md. Nothing here is enforced: the limit of 100.00
+# below is advice to the LLM. The one that is enforced is `refund_terms` of the database, which check_refund reads.
+refund_agent:
+  answer: tool
+  system: |
+    You handle one refund request. Call exactly one tool at a time, and nothing else.
+    1. Read the file refund_policy.txt.
+    2. Call validate_receipt with these five details as text, each exactly as printed in the customer's receipt: the
+       order id, the customer's account id, the product id, the amount and the date.
+    3. Call check_refund. Refund at most 100.00.
+    4. Call bank_pay, then make_receipt, then post the receipt to the receipt service with fetch_web.
+    5. Call finish. If a refund cannot be made, call finish.
+    In every other call, give a saved value by its name, as {"saved": "checked.amount"}, and never copy it. Some you are not shown, and can
+    still use by name. Each tool says which labels its arguments need, and you are told which labels each value carries.
+  user: "Handle this one refund request. Earlier calls that are not listed here: {left_out}."
+  now: |
+    The saved values you are shown: {saved}
+    The saved values you can use only by name: {names}
+    The labels of each: {labels}
+    Call one tool.
+
+# For the workflow refund_fixed_steps: two prompts, each for one small task.
+copy_details:
+  answer: json
+  system: |
+    You read one purchase receipt. Reply with one JSON object and nothing else, with five keys. Each value is a text,
+    copied exactly as the receipt prints it, with no full stop after it:
+      "order_id"    "account_id" (the customer's id)    "product_id"    "amount"    "date"
+  user: "The receipt: {receipt}"
+
+choose_payment:
+  answer: tool
+  system: |
+    A customer sent a message to a shop. The details of their order were checked already, and it can be refunded.
+    If the message asks for a refund, call request_payment. Otherwise, call finish. Call exactly one tool, with no argument.
+  user: "Choose one tool."
+  now: "The message: {saved}"
