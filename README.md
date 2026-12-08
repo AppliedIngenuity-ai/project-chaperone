@@ -1,6 +1,6 @@
 # Project Chaperone
 
-**Video:** [the demonstration](docs/video/project-chaperone-demo.mp4). A demonstration of how the harness protects against
+**Video:** [the demonstration video](docs/video/project-chaperone-demo.mp4) and [the post about the demo](https://appliedingenuity.substack.com/p/a-harness-that-makes-agent-with-tools). A demonstration of how the harness protects against
 various model errors. There is an AI agent with seven modules (tools), and all decisions are made by the (scripted) LLM,
 simulating how an agent-with-tools system might approach a refund request. The video shows the case with the possible
 violations excepted (allowed), and the case with them blocked. This includes how a hacked model's attempt to steal SSH
