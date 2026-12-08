@@ -17,6 +17,7 @@ import pytest
 
 from urllib.parse import urlencode
 
+import chaperone
 from chaperone import load_project, prerun
 from chaperone.load import put_values
 from chaperone.__main__ import main
@@ -465,7 +466,8 @@ def test_the_four_steps_run_a_project_once_each_call_permitted_only_with_labels_
     try:
         page = flow.get("/")
         assert page.status == 200 and 'id="fl-1"' in page.body and 'id="rv"' in page.body and "/static/flow.js" in page.body
-        assert page.body.count('data-next="3" disabled>Continue to Approve</button>') == 2 and flow.get("/run/state")["scenario"] == SCENARIO["demo"]      # the first scenario is in force: the page's script enables both
+        assert flow.get("/run/state")["scenario"] == SCENARIO["demo"] and "Continue to Approve" not in page.body      # the first scenario is in force: the page's script puts the button in its card
+        assert "'Continue to Approve'" in flow.get("/static/flow.js").body and f'Project Chaperone <span class="mono">{chaperone.__version__}</span>' in page.body
         assert all(flow.get(path).status == 404 for path in ("/check", "/workflows", "/watch", "/log", "/run"))      # the old page's tabs are not served
         assert flow.get("/flow/projects") == {"projects": flow.listed, "open": str(flow.folders["simple_refund"])}
         risks = flow.get("/flow/risks")                                                                    # 3 modules permitted only with labels, under 7 rules in all

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import importlib.util
 import json
 import os
 import subprocess
@@ -150,3 +151,20 @@ def test_every_name_of_the_package_is_found_and_no_other() -> None:
         assert getattr(chaperone, name).__name__ == name
     with pytest.raises(AttributeError, match="no attribute 'nothing'"):
         chaperone.nothing
+
+
+@pytest.mark.parametrize("command", [["start"], ["run", "examples/simple_refund"]])
+def test_without_a_package_of_the_page_nothing_starts_and_the_old_page_is_not_served(command: list[str], tmp_path: Path, monkeypatch,
+                                                                                    capsys: pytest.CaptureFixture[str]) -> None:
+    find = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name, *more: None if name == "uvicorn" else find(name, *more))
+    monkeypatch.chdir(REPO)
+    assert main([*command, "--defaults-only", "--state", str(tmp_path / "state")]) == 2
+    out = capsys.readouterr().out
+    assert out.startswith("NOT STARTED: uvicorn not installed. The page needs it.\n")
+    assert "pip install -e ." in out and "python -m chaperone check-install" in out and "the page is at" not in out
+
+
+def test_the_version_the_page_displays_is_the_one_of_pyproject() -> None:
+    import chaperone
+    assert chaperone.__version__ == tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]

@@ -64,7 +64,7 @@ Check the install:
 python -m pytest
 ```
 
-Note that tests 2 are skipped because they would ask a real LLM server (see "Step 1: your LLM" below).
+Note that several tests are skipped because they would ask a real LLM server (see "Step 1: your LLM" below).
 
 ## Run the examples
 

@@ -35,7 +35,7 @@ from pathlib import Path as FilePath
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlsplit
 
-from . import prerun
+from . import __version__, prerun
 from .clients import Endpoint, Scripted, build_tools
 from .engine import Outcome, Run
 from .errors import ConfigError
@@ -1481,7 +1481,7 @@ def render(session: Session, tab: str, message: str = "", nonce: str = "") -> st
             'Nothing on this page works until it answers again. What is displayed is from before.</div>')
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{_e(project.folder.name)}</title><style>{_CSS}{_label_css(project.ui)}</style></head><body{" class=\"fixed\"" if tab == "talk" else " class=\"wide\"" if tab == "run" else ""}><div class="wrap">'
-            f'<header><h1>{_e(project.folder.name)}</h1><span class="sub">setup <span class="mono">{_e(project.setup)}</span></span></header>'
+            f'<header><h1>{_e(project.folder.name)}</h1><span class="sub">setup <span class="mono">{_e(project.setup)}</span></span><span class="sub">Project Chaperone <span class="mono">{__version__}</span></span></header>'
             f'<nav>{tabs}</nav>{gone}{note}{body}</div>{script}</body></html>')
 
 
@@ -1492,7 +1492,7 @@ FLOW = """<div class="fl" id="fl" data-token="{token}" data-step="{step}"><style
 .fl-steps{display:flex;flex-wrap:wrap;gap:8px}.fl-steps button{font:inherit;color:inherit;background:var(--surface);border:2px solid var(--line);border-radius:999px;padding:6px 16px;min-height:38px;font-weight:700;cursor:pointer}
 .fl-steps button.on{background:var(--fg);color:var(--surface);border-color:var(--fg)}
 .fl-card{background:var(--surface);border:2px solid var(--line);border-radius:16px;padding:12px 16px;display:flex;flex-direction:column;gap:6px;cursor:pointer;text-align:left;font:inherit;color:inherit}
-.fl-card.on{border-color:var(--good)}.fl-card b{font-size:16px}.fl-list{display:flex;flex-direction:column;gap:10px;max-width:760px}
+.fl-card.on{border-color:var(--good);cursor:default}.fl-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 28px;align-items:start}@media(max-width:860px){.fl-two{grid-template-columns:1fr}}.fl-card b{font-size:16px}.fl-list{display:flex;flex-direction:column;gap:10px;max-width:760px}
 .fl-next{font:inherit;background:var(--fg);color:var(--surface);border:2px solid var(--fg);border-radius:999px;padding:8px 22px;min-height:40px;font-weight:700;cursor:pointer;align-self:flex-start}
 .fl-next:disabled{opacity:.45;cursor:default}.fl-value{display:flex;flex-direction:column;gap:4px;max-width:760px}
 .fl-value input,.fl-value textarea,.fl-value select{font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:inherit;background:var(--sunk);border:2px solid var(--line);border-radius:10px;padding:6px 10px}
@@ -1508,9 +1508,8 @@ FLOW = """<div class="fl" id="fl" data-token="{token}" data-step="{step}"><style
 <div class="fl-steps" id="fl-steps"><button data-step="1">1 Project</button><button data-step="2">2 Scenario</button><button data-step="3">3 Approve</button><button data-step="4">4 Run</button></div>
 <div class="fl-bad" id="fl-msg">{message}</div>
 <section id="fl-1" hidden><h2>Project</h2><div class="fl-list" id="fl-projects"></div></section>
-<section id="fl-2" hidden class="fl"><h2>Scenario</h2><button class="fl-next" data-next="3" disabled>Continue to Approve</button>
-<div class="fl-list" id="fl-scenarios"></div><h2 id="fl-vh">Values</h2><div class="fl-list" id="fl-values"></div>
-<button class="fl-next" data-next="3" disabled>Continue to Approve</button></section>
+<section id="fl-2" hidden><div class="fl-two"><div class="fl"><h2>Scenario</h2><div class="fl-list" id="fl-scenarios"></div></div>
+<div class="fl"><h2 id="fl-vh">Values</h2><div class="fl-list" id="fl-values"></div></div></div></section>
 <section id="fl-3" hidden class="fl"><h2>Pre-run check: rules and possible violations</h2><div class="fl-row"><button class="fl-next" id="fl-begin" disabled>Continue to Run</button>
 <button class="fl-next" id="fl-blockall" form="fl-answers" name="choice" value="forbid" hidden>Block all possible violations not addressed</button>
 <form method="post" action="/withdraw"><input type="hidden" name="token" value="{token}"><button class="fl-next fl-reset" id="fl-reset" disabled title="Deletes every user-approved exception and every acknowledged risk that was added on this page. With none, there is nothing to reset.">Reset approvals</button></form></div>
@@ -1529,7 +1528,7 @@ def _flow_page(session: Session, message: str = "", step: int = 0) -> Answer:
     return Answer(200, (
         f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         f'<title>{_e(project.folder.name)}</title><style>{_CSS}{_label_css(project.ui)}</style></head><body class="wide"><div class="wrap">'
-        f'<header><h1>{_e(project.folder.name)}</h1><span class="sub">setup <span class="mono">{_e(project.setup)}</span></span></header>'
+        f'<header><h1>{_e(project.folder.name)}</h1><span class="sub">setup <span class="mono">{_e(project.setup)}</span></span><span class="sub">Project Chaperone <span class="mono">{__version__}</span></span></header>'
         f'{note}{body}</div>{scripts}</body></html>'), nonce=nonce)
 
 

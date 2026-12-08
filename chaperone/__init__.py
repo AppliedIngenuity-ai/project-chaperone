@@ -14,6 +14,8 @@ if TYPE_CHECKING:                                           # for an editor; a r
     from .store import Store
     from .values import Value
 
+__version__ = "0.2.0"                                       # the release; pyproject.toml states the same number
+
 __all__ = ["Declaration", "ModuleError", "ModuleFacts", "Outcome", "Project", "Run", "Store", "Value",
            "check_call", "load_project", "module", "selects"]
 

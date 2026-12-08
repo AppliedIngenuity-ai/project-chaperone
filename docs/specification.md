@@ -611,7 +611,8 @@ deletes every user-approved exception and every acknowledged risk. With `offer_p
 button answers Except for each that remains. A run starts when none remains. An answer can follow
 another. No approval is recorded when there is none to answer. Run is the tab "Run", with what the
 workflows displayed and asked. From the first run of a scenario, only the editable values can be set. The tabs described
-above are served by `run --old-page`, or without FastAPI.
+above are served by `run --old-page` only. When FastAPI, uvicorn or websockets is not installed, `run` without `--old-page` and `start` do not
+start: they print what is not installed and the command that installs it.
 
 **2.14 Values and scenarios.** `system.yaml` may declare `values`: each has a `default`, the labels it carries (`adds`),
 and optionally `editable: true` and a `description`. For each, the framework declares a module `values.NAME`: it takes no

@@ -23,7 +23,8 @@ state/<project folder's name>/<setup>, one per setup, so the made-up data of one
 violation (a call that would violate a rule and has no exception) is answered on the step Approve: Block, and the
 harness blocks the call; or Except, which adds an exception that permits it. A run starts when each has an answer.
 
-With `--old-page`, or without FastAPI, `run` serves the old page, with its tabs. The old page needs the result of the
+With `--old-page`, `run` serves the old page, with its tabs. Without it, `run` and `start` need FastAPI, uvicorn and
+websockets: when one is not installed they do not start, and print what to install. The old page needs the result of the
 pre-run check to be accepted first. By default, or with `--approve terminal`, the result is accepted at the terminal,
 before the page is served: every rule is printed with its exceptions, and each rule is accepted in turn, or nothing
 starts. With `approve_on_page: true` in the project's ui.yaml, or with `--approve page`, the result is accepted on the
@@ -259,15 +260,18 @@ def _command(args: argparse.Namespace) -> int:
     if args.command == "run":
         from .web import Session
         missing = [name for name in ("fastapi", "uvicorn", "websockets") if importlib.util.find_spec(name) is None]
-        flow = not missing and not args.old_page             # the page in four steps; without FastAPI, or with --old-page, the old page
+        if missing and not args.old_page:                    # the old page is served only when --old-page asks for it
+            print(f"NOT STARTED: {', '.join(missing)} not installed. The page needs {'it' if len(missing) == 1 else 'them'}.")
+            print("  To install: pip install -e .   (in the folder that holds pyproject.toml)")
+            print("  To list what is missing: python -m chaperone check-install")
+            return 2
+        flow = not args.old_page                             # the page in four steps; with --old-page, the old page
         on_page = flow or (args.approve == "page" if args.approve else bool(project.ui.get("approve_on_page")))
         if not on_page:                                      # the report, and the acceptance of what it lists, come first
             if not prerun.at_start(project, prerun.check(project), state, input, print, sys.stdin.isatty(), args.warnings):
                 print("NOT STARTED.")
                 return 1
             print()
-        if missing:
-            print(f"NOTE the page in four steps is not served: {', '.join(missing)} not installed. To have it: pip install -e . The old page is served.")
         try:
             def loader(folder: Any, setup: Any) -> tuple:
                 """For the page: another project of its list, or this one under a scenario's setup, loaded as a start loads it."""

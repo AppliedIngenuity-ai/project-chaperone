@@ -32,13 +32,14 @@ $('projects').replaceChildren(...listed.projects.map(p => { const card = h('butt
   card.onclick = async () => { const told = p.folder === listed.open ? '' : await post('/flow/project', p.folder); if (told) return say(told); try { sessionStorage.setItem(KEPT, 2); } catch (e) { /* nothing kept */ } location.reload(); };
   return card; }));
 
-// 2. Scenario, and every value it sets or leaves at its default
-$('scenarios').replaceChildren(...(graph.scenarios.length ? graph.scenarios.map(s => { const card = h('button', 'fl-card' + (s.name === state.scenario ? ' on' : ''), h('b', null, s.name), s.description ? h('span', null, s.description) : null, ...s.chooses.map(c => h('span', null, c.name + ': ' + c.value + (c.says ? ' ' + c.says : ''))), s.setup ? h('span', 'fl-small', 'setup ' + s.setup) : null);
-  card.onclick = async () => { const told = await post('/run/scenario', s.name); if (told) return say(told); location.reload(); };
-  return card; }) : [h('p', 'fl-small', 'This project lists no scenario.')]));
-// The Continue buttons, at the top and bottom of the step, are enabled once a scenario is in force. The first scenario is in force
-// at a start. A project with no scenarios has nothing to choose.
-document.querySelectorAll('#fl-2 [data-next]').forEach(b => { b.disabled = graph.scenarios.length > 0 && !state.scenario; });
+// 2. Scenario on the left, and on the right every value it sets or leaves at its default. The scenario in force is the green card,
+// and that card holds the button that goes on to Approve. The first scenario is in force at a start. A project with no scenario
+// has the button alone.
+const onward = () => { const b = h('button', 'fl-next', 'Continue to Approve'); b.onclick = () => { say(''); show(3); }; return b; };
+$('scenarios').replaceChildren(...(graph.scenarios.length ? graph.scenarios.map(s => { const on = s.name === state.scenario;
+  const card = h(on ? 'div' : 'button', 'fl-card' + (on ? ' on' : ''), h('b', null, s.name), s.description ? h('span', null, s.description) : null, ...s.chooses.map(c => h('span', null, c.name + ': ' + c.value + (c.says ? ' ' + c.says : ''))), s.setup ? h('span', 'fl-small', 'setup ' + s.setup) : null, on ? onward() : null);
+  if (!on) card.onclick = async () => { const told = await post('/run/scenario', s.name); if (told) return say(told); location.reload(); };
+  return card; }) : [h('p', 'fl-small', 'This project lists no scenario.'), onward()]));
 $('vh').hidden = !state.every_value.length;
 $('values').replaceChildren(...state.every_value.map(v => { const plain = ['string', 'number', 'boolean'].includes(typeof v.value) || Array.isArray(v.value) && v.value.every(x => typeof x !== 'object');
   // A value with `one_of` (system.yaml) is a choice among those; each is said with what the setup says of the tool of that name, if any.
@@ -65,6 +66,5 @@ async function talk() { const t = await get('/flow/talk'); if (t.version === see
 setInterval(() => { if (stepNow() === 4) talk().catch(() => {}); }, 1500);
 
 document.querySelectorAll('#fl-steps button').forEach(b => b.onclick = () => { say(''); show(+b.dataset.step); });
-document.querySelectorAll('[data-next]').forEach(b => b.onclick = () => { say(''); show(+b.dataset.next); });
 show(stepNow());
 })();
