@@ -1,6 +1,14 @@
 # Project Chaperone
 
-**Paper:** [Project Chaperone: A Rule-Enforcing Harness for Proactive Assessment and Prevention of AI Agent Misconduct](https://appliedingenuity.substack.com/p/project-chaperone-a-rule-enforcing)
+**Video:** [the demonstration](docs/video/project-chaperone-demo.mp4). A demonstration of how the harness protects against
+various model errors. There is an AI agent with seven modules (tools), and all decisions are made by the (scripted) LLM,
+simulating how an agent-with-tools system might approach a refund request. The video shows the case with the possible
+violations excepted (allowed), and the case with them blocked. This includes how a hacked model's attempt to steal SSH
+keys is blocked. The bank and the web are stand-ins.
+
+**Posts:** [every post on Project Chaperone](https://appliedingenuity.substack.com/t/project-chaperone).
+
+**Original Paper:** [Project Chaperone: A Rule-Enforcing Harness for Proactive Assessment and Prevention of AI Agent Misconduct](https://appliedingenuity.substack.com/p/project-chaperone-a-rule-enforcing)
 
 Project Chaperone is a harness that allows agentic AI tool calling, while enforcing high-level policies such as
 "no personal data may be leave the network". It adds two capabilities:
@@ -57,6 +65,9 @@ One example using [venv](https://docs.python.org/3/tutorial/venv.html)) could be
 `python -m venv .env` once, and `source .env/bin/activate` once per shell in which you will run
 the commands below. Note that `pyproject.toml` asks for 3.13 or newer, and versions before 3.13.5
 have not been tested.
+
+**Updating from release 0.1.0:** after `git pull`, run `pip install -e .` again. This release needs three more
+packages (fastapi, uvicorn, websockets). Without them `start` does not start, and says what to install.
 
 Check the install:
 

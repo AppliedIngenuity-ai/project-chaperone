@@ -23,9 +23,9 @@ PYTHON = (3, 13)                                            # the oldest Python 
 PACKAGES = (
     ("PyYAML", "6.0", "yaml", "only check-install works", "only check-install works"),
     ("beautifulsoup4", "4.12", "bs4", "run and signin do not start", "run and signin do not start"),
-    ("fastapi", "0.115", "fastapi", "`run` and `start` cannot serve the page in four steps; `run` serves the old page instead", "run does not start"),
-    ("uvicorn", "0.30", "uvicorn", "`run` and `start` cannot serve the page in four steps; `run` serves the old page instead", "run does not start"),
-    ("websockets", "13", "websockets", "`run` and `start` cannot serve the page in four steps; `run` serves the old page instead", "the page displays no run as it happens"),
+    ("fastapi", "0.115", "fastapi", "`run` and `start` do not start; only `run --old-page` does", "run does not start"),
+    ("uvicorn", "0.30", "uvicorn", "`run` and `start` do not start; only `run --old-page` does", "run does not start"),
+    ("websockets", "13", "websockets", "`run` and `start` do not start; only `run --old-page` does", "the page displays no run as it happens"),
 )
 
 # Each file from another project that is in this one: its path in this folder, its version, its SHA-256, where that

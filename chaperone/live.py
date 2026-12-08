@@ -15,6 +15,7 @@ import asyncio
 import contextlib
 import json
 import socket
+import threading
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -101,14 +102,21 @@ class LiveServer:
             self._socket.close()
             raise
         self.server_address = self._socket.getsockname()
+        self._ended = threading.Event()                      # not set while serve_forever runs
+        self._ended.set()
         self._server = uvicorn.Server(uvicorn.Config(create_app(session), log_level="warning", access_log=False, server_header=False,
                                                      timeout_graceful_shutdown=2))
 
     def serve_forever(self) -> None:
-        self._server.run(sockets=[self._socket])
+        self._ended.clear()
+        try:
+            self._server.run(sockets=[self._socket])
+        finally:
+            self._ended.set()
 
-    def shutdown(self) -> None:
+    def shutdown(self) -> None:                              # returns when serve_forever has returned, as http.server's shutdown does
         self._server.should_exit = True
+        self._ended.wait()
 
     def server_close(self) -> None:
         self._socket.close()
