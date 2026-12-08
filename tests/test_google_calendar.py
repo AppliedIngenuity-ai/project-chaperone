@@ -169,7 +169,7 @@ def test_the_listener_keeps_the_first_real_answer_and_ignores_a_favicon_request(
         try:
             ur.urlopen(f"http://127.0.0.1:{port}/?state=stale-from-last-time&code=code-0", timeout=5)   # the browser retries an old one
         except urllib.error.HTTPError as exc:
-            assert exc.code == 404 and b"goes into the terminal" in exc.read()
+            assert exc.code == 404 and b"paste it at the terminal" in exc.read()
         with ur.urlopen(f"http://127.0.0.1:{port}/?state={state}&code=code-1&scope=x", timeout=5) as r:
             assert b"Signed in" in r.read()
         try:
@@ -255,7 +255,7 @@ def test_a_second_client_reuses_the_recorded_calendar_and_a_lost_sign_in_or_a_re
     unsigned = GoogleCalendar(GoogleAuth(tmp_path / "client.json", tmp_path / "token.json", fetch=google), tmp_path / "state" / "deliveries",
                               name="Deliveries (agent)", system="ups", cleanup_hint=HINT,
                               timezone_name="America/New_York", record=tmp_path / "google_calendar.json", fetch=google)
-    with pytest.raises(CalendarUnavailable, match="google-auth"):
+    with pytest.raises(CalendarUnavailable, match="chaperone signin"):
         unsigned.upsert("1Z7", title="t", start="2026-10-16T09:00", end="2026-10-16T10:00")
 
 
@@ -331,8 +331,7 @@ def test_cleanup_empties_the_calendar_file_too_and_can_take_one_pass_of_it(tmp_p
 
 
 def test_a_changed_zone_in_the_settings_updates_the_calendar_the_system_created(tmp_path):
-    """A calendar created while the server's zone (UTC) was in use; once the settings said America/New_York
-    the calendar itself should follow, without deleting anything."""
+    """A calendar created in the server's zone (UTC) follows the settings' zone (America/New_York), and nothing is deleted."""
     google = FakeGoogle()
     utc = GoogleCalendar(signed_in(tmp_path, google), tmp_path / "state" / "deliveries", name="Deliveries (agent)", system="ups",
                          timezone_name="Etc/UTC", cleanup_hint=HINT, record=tmp_path / "google_calendar.json", fetch=google)
@@ -348,7 +347,7 @@ def test_a_changed_zone_in_the_settings_updates_the_calendar_the_system_created(
 
 
 def test_an_entry_deleted_by_hand_on_google_is_made_anew_not_patched(tmp_path):
-    """An entry deleted by hand in Google Calendar: the next write once tried to update the dead event."""
+    """After an entry is deleted by hand in Google Calendar, the next write creates it again instead of updating the dead event."""
     google = FakeGoogle()
     log = AccessLog(tmp_path / "access.jsonl")
     cal = calendar_for(tmp_path, google, log)
@@ -363,8 +362,8 @@ def test_an_entry_deleted_by_hand_on_google_is_made_anew_not_patched(tmp_path):
 
 
 def test_an_entry_google_keeps_as_cancelled_is_gone_to_a_write_and_to_a_cleanup(tmp_path):
-    """An entry deleted on Google still answers a GET, marked `cancelled`, and a DELETE answers
-    410. A reset once stopped on that one, every time it ran."""
+    """An entry deleted on Google still answers a GET, marked `cancelled`, and a DELETE answers 410.
+    A write and a cleanup treat it as gone."""
     google = FakeGoogle()
     cal = calendar_for(tmp_path, google)
     cal.upsert("1Z1", title="a", start="2026-10-16T09:00", end="2026-10-16T10:00")
@@ -379,8 +378,7 @@ def test_an_entry_google_keeps_as_cancelled_is_gone_to_a_write_and_to_a_cleanup(
 
 
 def test_an_outage_is_not_read_as_gone_from_digits_in_an_id(tmp_path):
-    """"404" in the text of the error matched the ids in the path: a 500 on an event whose id holds 404 made the cleanup drop
-    its record, leaving the entry on Google with nothing to find it by, and made a write create a second entry."""
+    """A 500 on an event whose id holds "404" is an outage: the cleanup keeps the record and a write creates no second entry."""
     google = FakeGoogle()
     cal = calendar_for(tmp_path, google)
     cal.upsert("1Z1", title="a", start="2026-10-16T09:00", end="2026-10-16T10:00")
@@ -396,8 +394,7 @@ def test_an_outage_is_not_read_as_gone_from_digits_in_an_id(tmp_path):
 
 
 def test_a_write_goes_to_the_calendar_the_entry_is_on_whatever_calendar_name_says_now(tmp_path):
-    """After a `calendar_name` change the update once went to the new calendar, answered 404, and a second
-    entry was made; the old one was forgotten and stayed."""
+    """After a `calendar_name` change, an update goes to the calendar the entry is on, and no second entry is made."""
     google = FakeGoogle()
     cal = calendar_for(tmp_path, google)
     cal.upsert("1Z1", title="a", start="2026-10-16T09:00", end="2026-10-16T10:00")
@@ -410,7 +407,7 @@ def test_a_write_goes_to_the_calendar_the_entry_is_on_whatever_calendar_name_say
 
 
 def test_a_cancelled_entry_under_another_mark_is_gone_too(tmp_path):
-    """It was once "left alone" as not carrying the mark, and a reset could never finish."""
+    """A cancelled entry is removed by a cleanup even when it carries another mark."""
     google = FakeGoogle()
     cal = calendar_for(tmp_path, google)
     cal.upsert("1Z1", title="a", start="2026-10-16T09:00", end="2026-10-16T10:00")

@@ -6,7 +6,7 @@
 # `tokenizer: unicode61`, which matches words as written.
 #
 # `overview` says what the documents are, in a sentence or two; write your own for your folder, or "" for none. The
-# workflows single_pass and multi_pass pass it to the LLM, so that its key concepts do not name the collection itself.
+# workflows single_pass and multi_pass pass it to the LLM, so that its restated question does not name the collection itself.
 #
 # `adds: []` on DOCS_DB says you vouch for what is in that folder. For documents you do not vouch for (mail, pages
 # from the web), write `adds: [UNTRUSTED_SOURCE]`: everything displayed from them is then marked "source not trusted".
@@ -28,4 +28,4 @@ modules:
   verify.scored:   {tool: DOCS_DB}
   llm.*:           {tool: LLM}
   user.*:          {tool: BROWSER}
-log: {tool: BROWSER, facts: {DESTRUCTIVE: false}}   # the page displays what a module wrote in an error: a call of `log`, checked like a call of a module that uses this tool
+log: {tool: BROWSER, facts: {DESTRUCTIVE: false}}   # displaying a module's error text on the page is a call of `log`, checked like a call of a module that uses BROWSER

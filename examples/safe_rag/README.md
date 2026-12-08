@@ -23,9 +23,9 @@ Three ways to start, each one command. Each needs an LLM server running on this 
 
 Then, for all three:
 
-1. The terminal prints the rules and the exceptions to them, and asks you to accept them, once.
-2. It prints the page's address. Open it, press Start beside `single_pass` (the first in the list), and type
-   a question.
+1. It prints the page's address. Open it. Step 2 (Scenario) offers the Federalist Papers and the arXiv abstracts.
+   Press *Continue to Approve*, then *Continue to Run*: step 3 asks nothing.
+2. On the step Run, the workflow `single_pass` is the first in the list. Press *Run*, and type a question.
 3. An empty box ends the run.
 
 The shipped documents are the 85 Federalist Papers (`corpus/`). Questions to try: "Why is the judiciary the least
@@ -155,7 +155,7 @@ LLM which chunks bear on the question. The bullets marked "`multi_pass` only" ar
   them; a concept in the document's title counts as held. Each says which, and at most three are displayed. A passage that only
   shares words with your question is not displayed.
 - `overview`, on the DOCS_DB line of the setup, says what the documents are. The LLM is passed it and asked not to
-  name the collection itself in its key concepts. Write your own for your folder, or `overview: ""`.
+  name the collection itself in its restated question. Write your own for your folder, or `overview: ""`.
 - How a sentence is scored is in the docstring of `verify.scored` (`modules.py`). Every number of it is written in each
   workflow's file, under VERIFY (`workflows/single_pass.yaml`, `workflows/multi_pass.yaml`): change one and start
   again.
@@ -186,6 +186,7 @@ On the page, below the other three. Ask each the same question.
 |---|---|
 | `system.yaml` | the six labels, and which module may add or remove each |
 | `setups/local.yaml`, `setups/hosted.yaml`, `setups/arxiv.yaml` | the tools (documents, LLM, page) and the facts stated for each |
+| `scenarios.yaml` | what the page's step Scenario offers: the Federalist Papers (setup `local`) or arXiv abstracts (setup `arxiv`) |
 | `rules.yaml` | imports the five shared rules of `examples/rules/default.yaml` |
 | `exceptions.yaml` | four exceptions, each with what it permits |
 | `workflows/` | `single_pass`, `multi_pass`, `answer`, and for comparison `typical_rag` and `just_ask_the_llm` |
@@ -203,11 +204,11 @@ On the page, below the other three. Ask each the same question.
 - The LLM chooses which chunks are displayed and which passages are marked. One word quoted is enough for the answer
   to be displayed.
 - An LLM steered by a passage planted in a document still writes the answer. The label says the answer is the
-  LLM's; nothing stops it. A test with planted passages is planned and not yet run.
+  LLM's; nothing stops it. No test with planted passages was run.
 - That no answer is displayed when nothing is found is this workflow's branch, not a rule.
 - Search is by words: a question that shares no word with a document finds nothing. Common words of a question can
   crowd out the right document.
 - Ranking documents by the sum of their chunks' scores favours long documents.
 - One question at a time, with no memory of the last. A run ends after 200 states: at least 30 questions in
-  `single_pass`, 25 in `answer`, 20 in `multi_pass`.
+  `single_pass`, 25 in `answer`, 18 in `multi_pass`.
 - A folder changed between the search and the check of one question can renumber chunks.

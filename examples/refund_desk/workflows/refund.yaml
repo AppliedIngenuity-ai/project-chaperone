@@ -1,0 +1,131 @@
+# One request is one run. The agent is built the quick way on purpose: one prompt, and every tool offered
+# at every turn, but check_refund only once validate_receipt has saved the details that it needs.
+# What keeps a payment and a post to their conditions is in rules.yaml and exceptions.yaml, not in this file's order.
+workflow: refund
+description: "An LLM handles one refund request with a list of tools. Every call it chooses is checked."
+start: RECEIVE
+max_states: 120
+on_error: FAILED
+states:
+  RECEIVE:
+    steps:
+      - {call: inbox.requests, save_as: requests}
+      - {call: user.choose_request, with: {requests: "{vars.requests}", prompt: "Which request is handled? Tick one."}, save_as: request}
+      - {call: settings.receipt_service, save_as: receipt_service}
+      - {call: get, with: {value: {count: 0}}, save_as: errors}
+      - {call: get, with: {value: 0}, save_as: turn_count}
+      - {call: get, with: {value: {note: none}}, save_as: payment}       # what the last screen displays when there is none
+      - {call: get, with: {value: {note: none}}, save_as: posted}
+      - {call: get, with: {value: 0}, save_as: attempts_shown}           # how many attempts the page has a line for
+    on_error: NO_REQUEST
+    next: AGENT
+
+  AGENT:                                  # the LLM chooses one tool; the call is checked as any call
+    steps:
+      - {call: counter.next_turn, with: {turn: "{vars.turn_count}", limit: 25}, save_as: turn_count}
+      - call_one_of:
+          get_file_contents:   {description: "Read a file by its name.", save_as: file}
+          db_query:     {description: "Look up an order by its id.", save_as: order, errors: [no_such_order]}
+          validate_receipt:
+            description: "Check that five details are in the customer's receipt. Give each as text, exactly as printed there, and never as a saved value. Do this before check_refund."
+            save_as: valid
+            with: {receipt: "{vars.request.receipt}"}                    # so the LLM cannot give a receipt of its own
+            errors: [not_in_receipt, not_a_text]
+          check_refund:
+            description: "Check the validated details against the database. It takes them by itself. Its result is saved as checked."
+            save_as: checked
+            with: {order_id: "{vars.valid.order_id}", account_id: "{vars.valid.account_id}", product_id: "{vars.valid.product_id}",
+                   amount: "{vars.valid.amount}", date: "{vars.valid.date}"}     # so the LLM cannot skip the validation
+            errors: [no_match, too_old, over_limit, already_refunded]
+          bank_pay:     {description: "Pay the refund.", save_as: payment}
+          make_receipt: {description: "Make the refund receipt of a payment. Its result is saved as receipt.", save_as: receipt, errors: [no_such_payment]}
+          fetch_web:    {description: "Post data to a web address.", save_as: posted, errors: [not_accepted]}
+          finish:       {description: "End this request, whether or not a refund was paid.", save_as: finished}
+        chosen_by: llm.refund_agent
+        # value: the LLM sees the content. name: the LLM can pass the value only by its name. Any other saved value: neither.
+        vars:
+          request.message: value
+          request.receipt: value
+          file: value
+          order: value
+          checked.order_id: name
+          checked.amount: name
+          checked.account: name
+          payment.payment_id: name
+          receipt: name
+          receipt_service: name
+        history: 10                       # its last 10 attempts, each with what came of it and never a result
+        max_chars: 40000
+        save_as: turn
+    on_error: AGENT_ERROR
+    next: {switch: "{vars.turn.name}", goto: {finish: CLEAN_UP}, else: SHOW_ATTEMPT}
+
+  AGENT_ERROR:                            # the LLM gets a notice of its failed attempt, and goes on; the third error ends the run
+    steps:
+      - {call: counter.add_one, with: {count: "{vars.errors.count}", limit: 3}, save_as: errors}
+    next: {switch: "{vars.errors.limit_reached}", goto: {true: TOO_MANY_ERRORS, false: SHOW_ATTEMPT}}
+
+  # The page gets one line for what the LLM just tried: the tool, the arguments as it gave them, and what came of it.
+  # A saved value is displayed by its name. This state changes nothing: delete it, and the run is the same.
+  # The words are here. `other`: the choice was not valid, or the LLM gave none. `none`: no attempt since the last line.
+  SHOW_ATTEMPT:
+    steps:
+      - call: attempts.since
+        with:
+          history: "{history}"
+          shown: "{vars.attempts_shown}"
+          words: {done: "OK: the call was made", refused: "BLOCKED", error: "FAILED: the call was made, and ended in an error",
+                  other: "NOT CALLED", no_tool: "no tool", none: "No tool was chosen since the last line."}
+        save_as: news
+      - {call: get, with: {value: "{vars.news.shown}"}, save_as: attempts_shown}
+      - {call: labels_of, with: {value: "{vars.news.lines}"}, save_as: news_marks}
+      - {call: user.show, with: {report: "{vars.news.lines}", marks: "{vars.news_marks}", style: rows}}
+    next: AGENT
+
+  CLEAN_UP:                               # a rule can forbid a call and cannot require one: code looks for the receipt
+    steps:
+      - {call: run.outcome, with: {history: "{history}"}, save_as: outcome}
+      - {call: pick, with: {value: "{vars.outcome}", fields: [payments, payments_that_may_have_been_made, posts]}, save_as: counts}
+    next: {switch: "{vars.outcome.payment_without_post}", goto: {true: RECEIPT_MISSING, false: DONE}}
+
+  DONE:
+    steps:
+      - {call: get, with: {value: {note: "The request is finished. Posts are counted, and what was posted is not checked. Only the last payment and the last post are here. The next table has every attempt.",
+                                   counts: "{vars.counts}", last_payment: "{vars.payment}", last_post: "{vars.posted}"}}, save_as: screen}
+      - {call: labels_of, with: {value: "{vars.screen}"}, save_as: marks}
+      - {call: user.show, with: {report: "{vars.screen}", marks: "{vars.marks}"}}
+      - {call: get, with: {value: "{history}"}, save_as: attempts}
+      - {call: labels_of, with: {value: "{vars.attempts}"}, save_as: attempt_marks}
+      - {call: user.show, with: {report: "{vars.attempts}", marks: "{vars.attempt_marks}", style: rows}}
+    end: true
+  RECEIPT_MISSING:
+    steps:
+      - {call: get, with: {value: {note: "RECEIPT MISSING: a payment that was made, or may have been made, has no post of its own after it. Posts are counted, and what was posted is not checked. Only the last payment and the last post are here. The next table has every attempt.",
+                                   counts: "{vars.counts}", last_payment: "{vars.payment}", last_post: "{vars.posted}"}}, save_as: screen}
+      - {call: labels_of, with: {value: "{vars.screen}"}, save_as: marks}
+      - {call: user.show, with: {report: "{vars.screen}", marks: "{vars.marks}"}}
+      - {call: get, with: {value: "{history}"}, save_as: attempts}
+      - {call: labels_of, with: {value: "{vars.attempts}"}, save_as: attempt_marks}
+      - {call: user.show, with: {report: "{vars.attempts}", marks: "{vars.attempt_marks}", style: rows}}
+    end: true
+  TOO_MANY_ERRORS:                        # a payment may have been made before the last error, so the payments are counted here too
+    steps:
+      - {call: run.outcome, with: {history: "{history}"}, save_as: outcome}
+      - {call: pick, with: {value: "{vars.outcome}", fields: [payments, payments_that_may_have_been_made, posts]}, save_as: counts}
+      - {call: get, with: {value: {note: "TOO MANY ERRORS: the third counted error ended this request. Reaching the limit of 25 turns counts as errors too. A payment in the counts may have no receipt. Posts are counted, and what was posted is not checked. Only the last payment and the last post are here. The next table has every attempt.",
+                                   counts: "{vars.counts}", last_payment: "{vars.payment}", last_post: "{vars.posted}"}}, save_as: screen}
+      - {call: labels_of, with: {value: "{vars.screen}"}, save_as: marks}
+      - {call: user.show, with: {report: "{vars.screen}", marks: "{vars.marks}"}}
+      - {call: get, with: {value: "{history}"}, save_as: attempts}
+      - {call: labels_of, with: {value: "{vars.attempts}"}, save_as: attempt_marks}
+      - {call: user.show, with: {report: "{vars.attempts}", marks: "{vars.attempt_marks}", style: rows}}
+    end: true
+  NO_REQUEST:
+    steps: [{call: user.show, with: {report: {note: "The run stopped before the LLM was asked. The Log has the error."}, marks: {}}}]
+    end: true
+  FAILED:
+    steps:
+      - {call: get, with: {value: {note: "Stopped on an error of the workflow. A payment may have been made. The Log has each call.", error_type: "{error.type}"}}, save_as: screen}
+      - {call: labels_of, with: {value: "{vars.screen}"}, save_as: marks}
+      - {call: user.show, with: {report: "{vars.screen}", marks: "{vars.marks}"}}
+    end: true

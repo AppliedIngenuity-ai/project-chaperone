@@ -81,7 +81,7 @@ def test_the_day_received_is_the_day_in_the_time_zone_the_setup_names(tmp_path: 
         got = box.fetch_next(["c@d.example"], [])
         days[zone] = (got["received_day"], got["received_time"])
     assert days == {"America/New_York": ("2026-11-10", "21:30"), "Europe/Berlin": ("2026-11-11", "03:30")}    # 02:30 UTC is the evening before in New York
-    with pytest.raises(Problem, match="`timezone` is the name of a time zone in the tz database"):
+    with pytest.raises(Problem, match="`timezone` must be the name of a time zone in the tz database"):
         Mailbox("MAILBOX", connect_to_folder(mail), "a folder", tmp_path / "x", 14, 200, True, "Eastern")
 
 

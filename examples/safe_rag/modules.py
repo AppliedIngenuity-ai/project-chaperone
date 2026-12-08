@@ -150,7 +150,7 @@ def rag_search_concepts(ctx, concepts, secondary, fallback, first_chunk_ids, can
 @chaperone.module("llm.answer", properties={"DESTRUCTIVE": False})
 def llm_answer(ctx, query, documents):
     """Asks the LLM the question, passing the chunks as a numbered list under each document's title (the numbers
-    follow `chunk_ids` of rag.search). Returns the reply as text: the prompt `ask` of prompts.yaml."""
+    follow `chunk_ids` of rag.search), with the prompt `ask` of prompts.yaml. Returns the reply as text."""
     return {"text": ctx.ask(query=query, chunks=_numbered(documents))}
 
 
@@ -158,9 +158,9 @@ def llm_answer(ctx, query, documents):
 def llm_answer_with_concepts(ctx, query, documents, overview, note):
     """As llm.answer, with the prompt `ask_with_concepts` of prompts.yaml: it asks for no key concepts (llm.read_question gives them, before the search), and
     `relevant` is asked in order of usefulness. `overview` says what the documents are (rag.overview); the prompt
-    asks the LLM not to name the collection itself in its key concepts or its restated question. `note` is a text the
-    workflow writes about these chunks, placed before them in the prompt ("" for none): the second round says there
-    that the chunks come from a broader search and are likely not relevant."""
+    asks the LLM not to name the collection itself in its restated question. `note` is a text the
+    workflow writes about these chunks, placed before them in the prompt ("" for none). In multi_pass's second round
+    it says the chunks come from a broader search and are likely not relevant."""
     return {"text": ctx.ask_with_concepts(query=query, chunks=_numbered(documents), overview=overview or "(not given)", note=note)}
 
 
@@ -205,7 +205,7 @@ def llm_judge_relevance(ctx, query, documents, chunk_ids, found_by, overview, as
     Returns `documents`, `chunk_ids` and `found_by` (with `drop: true`, of the chunks kept; else of all, the documents
     reordered); `judged`: "asked", "not asked" or "reply not readable"; `passed`, how many chunks were judged;
     `kept`, how many were not judged "no"; and `relevant`, the ids of the chunks whose entry is true (none when the
-    LLM was not asked or its reply was not readable: a chunk the reply does not name is kept, and is not in it)."""
+    LLM was not asked or its reply was not readable; a chunk the reply does not name is kept but is not in `relevant`)."""
     yes = set()
     if ask is True:
         text = ctx.judge_relevance(query=query, chunks=_numbered(documents), overview=overview or "(not given)")
@@ -213,7 +213,7 @@ def llm_judge_relevance(ctx, query, documents, chunk_ids, found_by, overview, as
             return int(n.strip()) if isinstance(n, str) and n.strip().isdigit() else n if isinstance(n, int) and not isinstance(n, bool) else 0
         try:
             reply = json.loads(text[text.index("{"):text.rindex("}") + 1])
-            if isinstance(reply.get("relevant"), list):                 # the other form: the numbers that bear on the question
+            if isinstance(reply.get("relevant"), list):                 # the form {"relevant": [numbers]}
                 named = {number(n) for n in reply["relevant"]}
                 verdicts = {n: n in named for n in range(1, len(chunk_ids) + 1)}
             else:
@@ -315,8 +315,8 @@ def _json_object(text):
 
 def _read(ctx, chunk_ids, response):
     """The LLM's reply, read and checked against the store, for verify.response and verify.scored: `restated`, `found`,
-    `answer`; `primary` and `secondary`, the texts of `primary_concepts` and `secondary_concepts`, and `concepts`, both (a reply's `key_concepts`, the earlier form, is read as primary; absent, or not a list: none; an item that is not a text is
-    left out); `chunks`, the store's chunks by id; `marks`, for each chunk id the (start, end) of its verified snippets;
+    `answer`; `primary` and `secondary`, the texts of `primary_concepts` and `secondary_concepts`, and `concepts`, both (`key_concepts` is read as primary; no shipped answer prompt asks for these three keys; a key that is
+    absent or not a list gives none; an item that is not a text is left out); `chunks`, the store's chunks by id; `marks`, for each chunk id the (start, end) of its verified snippets;
     `named`, the ids of the chunks named relevant, in the reply's order; `left_out`."""
     try:
         text = response["text"]
@@ -362,7 +362,7 @@ def _read(ctx, chunk_ids, response):
             named.append(chunk["chunk_id"])
     def texts(key):
         return [c for c in reply[key] if isinstance(c, str)] if isinstance(reply.get(key), list) else []
-    primary, secondary = texts("primary_concepts") + texts("key_concepts"), texts("secondary_concepts")    # `key_concepts`, the earlier form of the reply, is read as primary
+    primary, secondary = texts("primary_concepts") + texts("key_concepts"), texts("secondary_concepts")    # `key_concepts` is read as primary
     return {"restated": restated, "found": found, "answer": answer, "concepts": primary + secondary, "primary": primary, "secondary": secondary, "chunks": chunks, "marks": marks,
             "named": named, "left_out": left_out}
 
@@ -442,7 +442,7 @@ def verify_scored(ctx, question, rephrased, primary_concepts, secondary_concepts
         return [t for t in dict.fromkeys(" ".join(re.findall(r"\w+", c.lower())) for c in items) if t]
     def given(items):
         return [c for c in items if isinstance(c, str)] if isinstance(items, list) else []
-    # the LLM's two lists, as it gave them before the search (llm.read_question); a reply's own lists, the earlier form, are read too
+    # the LLM's two lists from llm.read_question, before the search, then any such lists in the reply
     primary = as_terms(given(primary_concepts) + read["primary"])
     secondary = [c for c in as_terms(given(secondary_concepts) + read["secondary"]) if c not in primary]
     concepts = primary + secondary
@@ -493,7 +493,7 @@ def verify_scored(ctx, question, rephrased, primary_concepts, secondary_concepts
         score = sum(rows[i]["score"] for i in best[:weights["top_sentences"]]) + (weights["llm_rank"] / place if place else 0.0) + from_title
         scored.append({"chunk": chunk, "rows": rows, "first": set(best[:shown_first]), "quoted": quoted, "score": score,
                        "top": rows[best[0]]["score"] if rows else 0.0})
-    if not supported:                                           # no quote found: only chunks the LLM judged relevant, or that hold nearly all its key concepts
+    if not supported:                                           # no quote found: only chunks the LLM judged relevant, or that hold enough of its key concepts (`unanswered`)
         judged_yes = set(judged_relevant) if isinstance(judged_relevant, list) else set()
         held = ctx.find([chunk["text"] for chunk in kept], concepts) if concepts else [[] for _ in kept]
         needed = max(unanswered["min_concepts"], -int(-unanswered["concepts_share"] * len(concepts) // 1))
@@ -588,5 +588,5 @@ def user_show(ctx, report, marks, style=None):
 def user_show_unchecked(ctx, report, marks, style=None):
     """As user.show, under its own name, so that one exception (UNCHECKED_LLM_TO_USER_EX) can permit the two
     workflows for comparison, `just_ask_the_llm` and `typical_rag`, to display what the LLM wrote, unchecked, and
-    permit that to no other call: user.show still displays the LLM's words only after the check."""
+    permit that to no other call: user.show displays the LLM's words only after the check."""
     ctx.show(report, marks, style)

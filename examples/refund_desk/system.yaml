@@ -1,0 +1,26 @@
+# The labels of the refund desk. `spreads: true`: the label follows the data through every module, an LLM included.
+labels:
+  UNTRUSTED:         {spreads: true}                          # the inbox, the files, the web and the LLM add it
+  LLM_WRITTEN:       {spreads: true}                          # the LLM adds it
+  PERSONAL:          {spreads: true}                          # the inbox and the database add it
+  # Data that must not leave. The files tool adds it to all it returns, and check_refund to the account. The two modules
+  # that may remove it return only what they read from the database or the bank: their code must be reviewed.
+  CONFIDENTIAL:      {spreads: true, may_add: [check_refund], may_remove: [check_refund, make_receipt]}
+
+  # Each of these is added only by the module named, or, for the last, by the tool SETTINGS (setups/).
+  LLM_CHOICE:        {spreads: false, may_add: [llm.refund_agent, llm.choose_payment]}      # the LLM's choice of a tool
+  CUSTOMER_RECEIPT:  {spreads: false, may_add: [user.choose_request]}   # the purchase receipt of the request being handled
+  IN_RECEIPT:        {spreads: false, may_add: [validate_receipt]}      # a detail that is in that receipt, whole
+  ORDER_ON_FILE:     {spreads: false, may_add: [check_refund]}          # the order id
+  DB_VERIFIED:       {spreads: false, may_add: [check_refund]}          # the amount
+  WITHIN_LIMIT:      {spreads: false, may_add: [check_refund]}          # the amount
+  ACCOUNT_ON_FILE:   {spreads: false, may_add: [check_refund]}          # the account
+  BANK_PAYMENT_ID:   {spreads: false, may_add: [bank_pay]}              # the id the bank gave a payment
+  RECEIPT:           {spreads: false, may_add: [make_receipt]}          # a refund receipt, made from the bank's record
+  RUN_OUTCOME:       {spreads: false, may_add: [run.outcome]}           # what code read from the history of the run
+  OFFICIAL_ENDPOINT: {spreads: false}                                   # the address of the receipt service
+
+# Kept between runs. refund_fixed_steps adds to it, and reads it before it pays; list_payment_records shows it.
+# refund does neither.
+stores:
+  PAYMENT_RECORDS: []

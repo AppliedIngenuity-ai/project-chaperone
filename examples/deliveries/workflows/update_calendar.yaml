@@ -86,7 +86,7 @@ states:
       - {call: get,  with: {value: "{vars.fetched.message}", path: id}, save_as: id}
       - {call: store.add,  with: {store: HANDLED_MESSAGES, items: ["{vars.id}"]}}
     next: FETCH
-  DONE:                                   # the mail is read. Last: a delivery whose day passed with no notice that it was delivered
+  DONE:                                   # all mail is read; flags each delivery whose day passed with no delivered notice
     steps:
       - {call: clock.today, save_as: now}
       - {call: calendar.flag_unconfirmed, with: {today: "{vars.now.day}", scheduled_title: "Delivery", title: "No delivered notice",

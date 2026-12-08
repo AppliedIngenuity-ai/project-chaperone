@@ -48,7 +48,7 @@ def user_enter_senders(ctx, prompt):
 
 @chaperone.module("user.choose_links", properties={"DESTRUCTIVE": False}, requests={"UNTRUSTED": False})
 def user_choose_links(ctx, items, prompt):
-    """The link rules the user ticked. What a tick means is the prompt's and the workflow's: an approval (from then on
+    """The link rules the user ticked. The prompt and the workflow decide what a tick means: an approval (from then on
     a tracking link that fits the rule may be written on a calendar entry) or a decline. Each rule is displayed as the
     link it fits, on one line, with the words <tracking number> where the number goes:
     https://www.ups.com/track?tracknum=<tracking number>. A rule whose site is not the sender's domain or under it

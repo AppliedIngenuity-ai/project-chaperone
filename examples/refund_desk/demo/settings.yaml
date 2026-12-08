@@ -1,0 +1,2 @@
+# The address that refund receipts are posted to. Made-up: a name ending in .example belongs to nobody.
+receipt_service: "https://receipts.example/acme/refunds"

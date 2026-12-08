@@ -9,6 +9,7 @@ import pytest
 
 from chaperone import load_project, prerun
 from chaperone.engine import Run
+from chaperone.errors import ConfigError
 from chaperone.store import Store
 from chaperone.values import Problem
 from chaperone.__main__ import main
@@ -50,7 +51,7 @@ def test_safe_retrieval_under_the_setup_hosted_is_a_possible_violation_until_the
 
 
 def test_an_exception_for_one_field_is_seen_to_permit_its_call() -> None:
-    """The defect the mock found: with requests declared by field, SHOW_CHECKED_EX is not reported as permitting nothing."""
+    """With requests declared by field, SHOW_CHECKED_EX is reported as permitting its calls."""
     result = check(EXAMPLES / "safe_rag")
     calls = ("NOTHING_FOUND: user.show", "SHOW: user.show", "SHOW_2: user.show", "VERIFY: decide", "VERIFY_2: decide")
     for workflow, module, more in (("answer", "verify.response", ()), ("multi_pass", "verify.scored", ("FIRST_AGAIN: decide",))):
@@ -129,12 +130,12 @@ def test_a_refused_call_is_listed_with_a_route_to_it(tmp_path: Path) -> None:
     text = prerun.report(result, None)
     assert ("REFUSED assistant.DONE: mail.send.message is forbidden by NO_PERSONAL_DATA_OUTPUT (an argument may carry PERSONAL); "
             "no exception permits it. Route: GREET > TURN > ROUTE > DONE") in text
-    assert "not accepted; nothing runs. A refused call is answered at the terminal" in text
+    assert "not accepted (only the old page needs an acceptance). A refused call is blocked in a run." in text
 
 
 def test_an_exception_that_permits_no_call_is_named(tmp_path: Path) -> None:
     result = check(copy_of(tmp_path, "ask_my_mail", ("exceptions.yaml", "exceptions:", "exceptions:\n  - {id: UNUSED, rule: NO_DESTRUCTIVE_ACTIONS, except: {call: [mail.search]}}")))
-    assert result.idle == ["UNUSED"] and "exceptions no call needs: 1 (UNUSED)" in prerun.report(result, None)
+    assert result.idle == ["UNUSED"] and result.unused == {"UNUSED": []} and "UNUSED" not in prerun.report(result, None)
 
 
 # ---- on a project of three modules -----------------------------------------------------------------------------------
@@ -166,7 +167,6 @@ def test_a_reference_some_route_does_not_save_first_is_listed(tmp_path: Path) ->
     result = check(tiny(tmp_path, UNSAVED))
     assert result.unsaved == [{"call": "flow.C: make.value", "name": "second"},        # A goes straight to C on 2
                               {"call": "flow.FAILED: make.value", "name": "first"}]     # A's own step may be the one that fails
-    assert "UNSAVED flow.C: make.value references second, which some route does not save first" in prerun.report(result, None)
 
 
 ERRORS = """workflow: flow
@@ -191,7 +191,7 @@ states:
 
 def test_an_error_is_known_in_the_state_it_routes_to_and_in_no_other(tmp_path: Path) -> None:
     """A's error carries UNTRUSTED (its step was passed what the source returned) and routes to TAINTED only; B's
-    carries no label and routes to PLAIN. Kept by workflow, as it was, PLAIN's branch was reported too."""
+    carries no label and routes to PLAIN. PLAIN's branch is not reported."""
     assert refused(check(tiny(tmp_path, ERRORS))) == [("flow.TAINTED: decide", "NO_DECISIONS_FROM_UNTRUSTED")]
 
 
@@ -223,8 +223,8 @@ states:
 
 
 def test_a_state_that_calls_a_module_twice_keeps_the_verdict_of_each_call(tmp_path: Path) -> None:
-    """The second call is passed a value written in the file; the first, what the source returned. The verdict of
-    the first was replaced by that of the second, so its refusal was reported nowhere."""
+    """The second call is passed a value written in the file; the first, what the source returned. Each call
+    has its own verdict, so the refusal of the first is reported."""
     folder = tiny(tmp_path, TWICE)
     (folder / "rules.yaml").write_text("imports: [../rules/default.yaml]\nrules:\n  - id: NO_UNTRUSTED_VALUES\n    never: {call: [make.value], carrying: {UNTRUSTED: true}}\n")
     assert refused(check(folder)) == [("flow.A: make.value", "NO_UNTRUSTED_VALUES")]
@@ -300,7 +300,7 @@ def test_the_check_and_accept_commands(tmp_path: Path, capsys: pytest.CaptureFix
     assert main(["check", str(EXAMPLES / "deliveries"), "--state", state]) == 0
     out = capsys.readouterr().out
     assert out.startswith("pre-run check: project deliveries, setup demo\n  refused calls: 0\n  calls checked: 130\n")
-    assert "not accepted; nothing runs until it is" in out and "MAILBOX_APPROVED_EX permits" not in out
+    assert "not accepted (only the old page needs an acceptance)" in out and "MAILBOX_APPROVED_EX permits" not in out
     assert main(["accept", str(EXAMPLES / "deliveries"), "--state", state, "--by", "user"]) == 0
     assert "accepted by user" in capsys.readouterr().out
     assert main(["check", str(EXAMPLES / "deliveries"), "--state", state, "--all"]) == 0
@@ -350,10 +350,10 @@ def test_at_the_start_the_exceptions_to_each_rule_are_accepted_one_rule_at_a_tim
     again, said, left = _at_start(project, tmp_path, "never read")                            # accepted and unchanged: said, nothing listed, nothing asked
     assert again and left == ["never read"] and said[2].startswith("Previously accepted, no changes: by user, ") and ", rule by rule, at the terminal; result " in said[2]
     record = prerun.acceptance_of(prerun.check(project), tmp_path)                            # what is kept: who, when, how, and the exceptions accepted
-    assert record["rule_by_rule"] is True and len(record["exceptions"]) == 12 and "WRITE_ENTRY_EX" in record["exceptions"]
+    assert record["how"] == prerun.AT_TERMINAL and prerun.how_accepted({"rule_by_rule": True}) == prerun.AT_TERMINAL and len(record["exceptions"]) == 12 and "WRITE_ENTRY_EX" in record["exceptions"]
     assert not any(line.startswith("RULE ") for line in said)
-    at = next(i for i, line in enumerate(said) if line.startswith("WARNING "))                # the line of the setup, with its place and as written
-    assert said[at].endswith("demo.yaml:13: no module matches this line of `modules`; no call changes.") and said[at + 1] == "    mail.send.*: {tool: MAILBOX, facts: {OUTPUT: true}}"
+    unmatched, = prerun.warnings(project, prerun.check(project), tmp_path)                    # the line of the setup, with its place and as written
+    assert unmatched.where.endswith("demo.yaml:13") and "mail.send.*: {tool: MAILBOX, facts: {OUTPUT: true}}" in unmatched.what
 
 
 def test_at_the_start_a_skipped_rule_or_no_terminal_records_nothing(tmp_path: Path) -> None:
@@ -385,7 +385,7 @@ def test_at_the_start_a_possible_violation_is_asked_with_its_exception_which_is_
                                    "        USER_NO_DESTRUCTIVE_ACTIONS_EX  except: {call: [calendar.write_entry]}",
                                    "  [2] More details",
                                    "  [3] Skip for now: the program does not start",
-                                   "  [4] Keep this call forbidden, as an acknowledged risk: the program starts; a run refuses it when it is made"]
+                                   "  [4] Keep this call forbidden, as an acknowledged risk: the program starts; a run refuses it each time the rule forbids it"]
     assert not _at_start(without(), tmp_path, asks=False)[0]                                  # no terminal: nothing is added
     accepted, said, _ = _at_start(project, tmp_path, *"11111", "user")
     assert accepted and said[-2].startswith("ADDED 1 exception to ") and said[-2].endswith("user_exceptions.yaml: USER_NO_DESTRUCTIVE_ACTIONS_EX.")
@@ -400,8 +400,8 @@ def test_at_the_start_a_possible_violation_is_asked_with_its_exception_which_is_
 
 
 def test_a_possible_violation_acknowledged_as_a_risk_starts_and_the_run_refuses_its_calls(tmp_path: Path) -> None:
-    """The third answer to a possible violation : no exception; the program starts; a run refuses
-    each of those calls when it is made. Kept in the state folder; a deleted line ends the acceptance."""
+    """The third answer to a possible violation adds no exception. The program starts, and a run refuses
+    each of those calls each time the rule forbids it. The acknowledgement is kept in the state folder; deleting its line ends the acceptance."""
     project = load_project(EXAMPLES / "share_notes", "demo")
     assert len(prerun.check(project).refused) == 2
     with pytest.raises(Problem, match="no acknowledged risk names"):                          # the command accepts no refused call
@@ -409,7 +409,7 @@ def test_a_possible_violation_acknowledged_as_a_risk_starts_and_the_run_refuses_
     accepted, said, left = _at_start(project, tmp_path, "1", "4", "4", "user")                # rule 1 accepted; rules 3 and 5 acknowledged
     assert accepted and left == [] and said[-1].startswith("ACCEPTED by user, ")
     at = next(i for i, line in enumerate(said) if line.startswith("ACKNOWLEDGED 2 risks, kept in "))
-    assert said[at].endswith("acknowledged_risks.yaml; a run refuses each of these calls when it is made:")
+    assert said[at].endswith("acknowledged_risks.yaml; a run refuses each of these calls each time the rule forbids it:")
     assert said[at + 1:at + 3] == ["    NO_UNTRUSTED_DATA_TO_OUTPUT: share_summary.MAIN: mail.send.message",
                                    "    NO_PERSONAL_DATA_OUTPUT: share_summary.MAIN: mail.send.message"]
     assert not prerun.user_exceptions_file(tmp_path).exists()                                 # no exception was added: nothing permits the send
@@ -427,7 +427,7 @@ def test_a_possible_violation_acknowledged_as_a_risk_starts_and_the_run_refuses_
     assert refused["error"]["type"] == "refused" and refused["arguments"]["body"] == ["LLM_WRITTEN", "PERSONAL", "UNTRUSTED"]
     again, said, left = _at_start(project, tmp_path, "never read")                            # started again: accepted, and the risks are listed
     assert again and left == ["never read"] and said[1] == "5 rules, 3 exceptions in the configuration, 0 approved at a start, 2 possible violations, 2 of them acknowledged."
-    assert said[3].startswith("ACKNOWLEDGED RISKS, 2: no exception permits these calls; a run refuses each when it is made. Kept in ")
+    assert said[3].startswith("ACKNOWLEDGED RISKS, 2: no exception permits these calls; a run refuses each one each time the rule forbids it. Kept in ")
     assert said[4:6] == ["    NO_UNTRUSTED_DATA_TO_OUTPUT: share_summary.MAIN: mail.send.message", "    NO_PERSONAL_DATA_OUTPUT: share_summary.MAIN: mail.send.message"]
     text = prerun.acknowledged_file(tmp_path).read_text()                                     # one line withdrawn: not accepted, asked again for that rule only
     prerun.acknowledged_file(tmp_path).write_text("\n".join(line for line in text.splitlines() if "NO_PERSONAL_DATA_OUTPUT" not in line) + "\n")
@@ -435,7 +435,7 @@ def test_a_possible_violation_acknowledged_as_a_risk_starts_and_the_run_refuses_
     with pytest.raises(prerun.NotAccepted):
         prerun.open_run(project, tools, tmp_path)
     accepted, said, _ = _at_start(project, tmp_path, "1", "1", "1", "user")                   # rule 3: its risk stays; rule 5: the exception is added
-    assert accepted and "  ACKNOWLEDGED RISK: no exception permits these calls; a run refuses each when it is made:" in said
+    assert accepted and "  ACKNOWLEDGED RISK: no exception permits these calls; a run refuses each one each time the rule forbids it:" in said
     assert [e["id"] for e in project.exceptions if e.get("user")] == ["USER_NO_PERSONAL_DATA_OUTPUT_EX"]
     assert [(r["rule"], r["call"]) for r in prerun.check(project).refused] == [("NO_UNTRUSTED_DATA_TO_OUTPUT", "share_summary.MAIN: mail.send.message")]
     prerun.acknowledged_file(tmp_path).write_text("acknowledged_risks: nothing\n")           # a file of another form is refused, not read as empty
@@ -496,8 +496,8 @@ APPROVED_RECIPIENT = [                                       # share_notes, with
     ("setups/demo.yaml", "modules:", "modules:\n  contacts.*:  {tool: ADDRESS_BOOK}"),
     ("modules.py", "import chaperone\n", 'import chaperone\n\n\n@chaperone.module("contacts.mine", properties={"DESTRUCTIVE": False})\ndef contacts_mine(ctx):\n    return ctx.mine()\n'),
     ("exceptions.yaml", "exceptions:", "exceptions:\n"
-     "  - {id: PERSONAL_TO_APPROVED_EX,  rule: NO_PERSONAL_DATA_OUTPUT,     except: {call: [mail.send.message], arguments: {to: {APPROVED_RECIPIENT: true}}}}\n"
-     "  - {id: UNTRUSTED_TO_APPROVED_EX, rule: NO_UNTRUSTED_DATA_TO_OUTPUT, except: {call: [mail.send.message], arguments: {to: {APPROVED_RECIPIENT: true}}}}"),
+     "  - {id: PERSONAL_TO_APPROVED_EX,  rule: NO_PERSONAL_DATA_OUTPUT,     except: {call: [mail.send.message], arguments: {to: {APPROVED_RECIPIENT: true}, body: {}}}}\n"
+     "  - {id: UNTRUSTED_TO_APPROVED_EX, rule: NO_UNTRUSTED_DATA_TO_OUTPUT, except: {call: [mail.send.message], arguments: {to: {APPROVED_RECIPIENT: true}, body: {}}}}"),
 ]
 TO_MINE = ("workflows/share_summary.yaml", '  - {call: mail.send.message, with: {to: "friend@example.com", body: "{vars.summary}"}}',
            '  - {call: contacts.mine, save_as: mine}\n      - {call: mail.send.message, with: {to: "{vars.mine}", body: "{vars.summary}"}}')
@@ -514,9 +514,9 @@ def share_notes(folder: Path, tmp_path: Path) -> tuple[Any, Scripted, prerun.Res
 
 
 def test_an_exception_may_ask_that_one_named_argument_carries_a_label(tmp_path: Path) -> None:
-    """2.11, C2: `except: {call: [mail.send.message], arguments: {to: {APPROVED_RECIPIENT: true}}}` permits the
-    whole call when every part of `to` carries the label. With an approved address the summary, personal and
-    untrusted, is sent; with an address written in the workflow, which carries no label, the call is refused as before."""
+    """2.11, C2: `except: {call: [mail.send.message], arguments: {to: {APPROVED_RECIPIENT: true}, body: {}}}` permits
+    the call when every part of `to` carries the label. With an approved address the summary, personal and
+    untrusted, is sent; with an address written in the workflow, which carries no label, the call is refused."""
     run, mailbox, result = share_notes(copy_of(tmp_path / "a", "share_notes", *APPROVED_RECIPIENT, TO_MINE), tmp_path / "a")
     assert result.refused == [] and result.idle == []
     assert run.run("share_summary").ended == "end" and [method for method, _ in mailbox.calls] == ["send"]
@@ -556,11 +556,53 @@ def test_an_argument_that_is_empty_or_not_passed_does_not_satisfy_an_exception(t
     assert len(result.refused) == 2 and run.run("share_summary").state == "FAILED" and mailbox.calls == []   # None is a value, with no label
 
 
+def test_an_exception_permits_no_call_that_passes_an_argument_it_does_not_name(tmp_path: Path) -> None:
+    """A call with the right address, and data in an argument that no exception names, such as a header, is refused.
+    `{}` names an argument that may be passed and needs no label."""
+    unnamed = [(file, old, new.replace(", body: {}", "")) for file, old, new in APPROVED_RECIPIENT]
+    run, mailbox, result = share_notes(copy_of(tmp_path / "a", "share_notes", *unnamed, TO_MINE), tmp_path / "a")
+    assert len(result.refused) == 2 and run.run("share_summary").state == "FAILED" and mailbox.calls == []
+    message = run.reasons[max(run.reasons)]["message"]
+    assert message == ("the call of mail.send.message is forbidden by NO_UNTRUSTED_DATA_TO_OUTPUT for the argument body, which carries "
+                       "UNTRUSTED; no exception permits it; UNTRUSTED_TO_APPROVED_EX does not: body is passed, and the exception does not name it")
+    optional = ("modules.py", "def mail_send_message(ctx, to, body):", "def mail_send_message(ctx, to, body, subject=None):")
+    named = [(file, old, new.replace("body: {}", "body: {}, subject: {}")) for file, old, new in APPROVED_RECIPIENT]
+    run, mailbox, result = share_notes(copy_of(tmp_path / "b", "share_notes", *named, TO_MINE, optional), tmp_path / "b")
+    assert result.refused == [] and run.run("share_summary").ended == "end" and len(mailbox.calls) == 1        # named with {}, and not passed
+
+
+def test_a_refusal_names_the_argument_that_caused_it_and_not_one_that_an_exception_covers(tmp_path: Path) -> None:
+    """The refusal names the argument that violates the rule, also when an exception covers another argument."""
+    show = ("workflows/share_summary.yaml", 'report: "{vars.summary}", marks: "{vars.marks}"', 'report: "{vars.notes}", marks: "{vars.summary}"')
+    folder = copy_of(tmp_path, "share_notes", show)
+    text = (folder / "exceptions.yaml").read_text()
+    (folder / "exceptions.yaml").write_text("\n".join(line for line in text.splitlines() if "PERSONAL_TO_USER_EX" not in line)
+                                            + "\n  - {id: NOTES_EX, rule: NO_PERSONAL_DATA_OUTPUT, except: {call: [user.show], carrying: {LLM_WRITTEN: false}}}\n")
+    run, _, _ = share_notes(folder, tmp_path)
+    run.run("share_summary")
+    message = next(run.reasons[i]["message"] for i, e in enumerate(run.log) if e["call"] == "user.show")
+    assert message == ("the call of user.show is forbidden by NO_PERSONAL_DATA_OUTPUT for the argument marks, which carries PERSONAL; "
+                       "no exception permits it; NOTES_EX does not: marks carries LLM_WRITTEN")
+
+
+def test_a_label_that_is_missing_is_said_to_be_missing(tmp_path: Path) -> None:
+    """For a rule with the value false, the report and the refusal say the value does not carry the label, for a value with no
+    label at all."""
+    folder = tiny(tmp_path, FALSE_RULE)
+    (folder / "rules.yaml").write_text("imports: [../rules/default.yaml]\nrules:\n  - {id: ONLY_UNTRUSTED, never: {call: [make.value], carrying: {UNTRUSTED: false}}}\n")
+    result = check(folder)
+    assert "is forbidden by ONLY_UNTRUSTED (a part of an argument may not carry UNTRUSTED); no exception permits it" in prerun.report(result, None)
+    run = start(folder, tmp_path, {"SOURCE": Scripted(read="text")})
+    run.run("flow")
+    assert run.reasons[max(run.reasons)]["message"] == ("the call of make.value is forbidden by ONLY_UNTRUSTED for the argument value, "
+                                                        "which does not carry UNTRUSTED; no exception permits it")
+
+
 def test_an_exception_may_ask_a_label_of_each_of_several_arguments(tmp_path: Path) -> None:
     """`arguments: {to: {...}, body: {...}}`: every named argument must carry its labels. The summary is written by
     the LLM, so asking LLM_WRITTEN of the body holds and the send is permitted; asking that the body is not UNTRUSTED
-    does not hold, and the approved address alone no longer permits the send."""
-    both = lambda body: [(file, old, new.replace("arguments: {to: {APPROVED_RECIPIENT: true}}", "arguments: {to: {APPROVED_RECIPIENT: true}, body: " + body + "}"))
+    does not hold, so the approved address alone does not permit the send."""
+    both = lambda body: [(file, old, new.replace("body: {}", "body: " + body))
                          for file, old, new in APPROVED_RECIPIENT]
     run, mailbox, result = share_notes(copy_of(tmp_path / "a", "share_notes", *both("{LLM_WRITTEN: true}"), TO_MINE), tmp_path / "a")
     assert result.refused == [] and run.run("share_summary").ended == "end" and len(mailbox.calls) == 1
@@ -580,7 +622,7 @@ def test_an_exception_may_ask_a_label_of_each_of_several_arguments(tmp_path: Pat
     ("{call: [mail.send.message], arguments: {}}", "for one argument or more"),
     ("{call: [mail.send.message], arguments: {to: {NO_SUCH_LABEL: true}}}", "NO_SUCH_LABEL is not a declared label"),
     ("{call: [mail.send.message], arguments: {to: {APPROVED_RECIPIENT: 1}}}", "is true or false"),
-    ("{call: [log], arguments: {to: {APPROVED_RECIPIENT: true}}}", "`decide` and `log` have no named argument"),
+    ("{call: [log], arguments: {to: {APPROVED_RECIPIENT: true}}}", "`decide`, `log` and `log_requests` have no named argument"),
     ("{call: {where: {BROWSER: true}}, arguments: {to: {APPROVED_RECIPIENT: true}}}", "the module user.show has no argument to"),
 ])
 def test_an_exception_whose_arguments_cannot_be_checked_is_refused(tmp_path: Path, permit: str, said: str) -> None:
@@ -588,3 +630,73 @@ def test_an_exception_whose_arguments_cannot_be_checked_is_refused(tmp_path: Pat
     with pytest.raises(Exception) as refused:
         load_project(copy_of(tmp_path, "share_notes", *edits), "demo")
     assert said in str(refused.value)
+
+
+def test_a_workflow_with_a_required_key_missing_is_refused_and_says_which(tmp_path: Path) -> None:
+    from tests.test_engine import tiny
+    flow = "workflow: flow\nstart: A\non_error: F\nstates:\n  A: {steps: [], next: F}\n  F: {end: true}\n"
+    for number, key in enumerate(("workflow: flow\n", "start: A\n", "on_error: F\n", flow[flow.index("states:"):])):
+        with pytest.raises(ConfigError, match=f"`{key.split(':')[0]}` is required"):
+            load_project(tiny(tmp_path / str(number), flow.replace(key, "")))
+
+
+# ---- the warnings: each says where, what, what happens if nothing is done, and what to do ------------------------------
+
+def test_a_warning_says_exactly_where_it_is_and_what_to_do(tmp_path: Path) -> None:
+    """Four warnings, the one that can make a run fail first."""
+    folder = tiny(tmp_path, """workflow: flow
+start: A
+on_error: F
+states:
+  A: {steps: [{call: source.read, save_as: text}], on_error: B, next: B}
+  B: {steps: [{call: make.value, with: {value: "{vars.text}"}}], next: D}
+  D: {end: true}
+  F: {end: true}
+""")
+    setup = folder / "setups" / "local.yaml"
+    setup.write_text(setup.read_text() + "  mail.*: {facts: {OUTPUT: true}}\n")
+    number = len(setup.read_text().splitlines())
+    (folder / "exceptions.yaml").write_text("exceptions:\n  - {id: OLD_EX, rule: NO_DESTRUCTIVE_ACTIONS, except: {call: [make.value]}}\n")
+    prerun._write_acknowledged(tmp_path, [{"rule": "NO_DESTRUCTIVE_ACTIONS", "call": "flow.B: make.value"}])
+    project = load_project(folder)
+    found = prerun.warnings(project, prerun.check(project), tmp_path)
+    assert [w.kind for w in found] == [prerun.CAN_FAIL, prerun.MISTAKE, prerun.NOT_NEEDED, prerun.NOT_NEEDED]
+    unsaved, unmatched, risk, unused = found
+    assert unsaved.where.endswith("workflows/flow.yaml:6") and "`text`" in unsaved.what and "A > B" in unsaved.what
+    assert "save `text`" in unsaved.fix and "error" in unsaved.otherwise
+    assert unmatched.where.endswith(f"setups/local.yaml:{number}") and "`mail.*" in unmatched.what and f"delete line {number}" in unmatched.fix
+    assert "a protection" in unmatched.otherwise                                              # a name with a typo can leave one out
+    assert risk.where == f"{prerun.acknowledged_file(tmp_path)}:5" and risk.fix.startswith("Delete line 5.")
+    assert unused.where.endswith("exceptions.yaml:2") and "OLD_EX" in unused.what and "line 2" in unused.fix and "Nothing changes" in unused.otherwise
+    assert prerun.warnings_summary(found) == "4 warnings: 1 can make a run fail, 1 possible mistake, 2 not needed."
+    assert prerun.warnings_summary([]) == ""
+
+
+def test_an_exception_is_called_not_needed_only_when_its_deletion_changes_nothing(tmp_path: Path) -> None:
+    """Forbidden by nothing, or permitted by another. When the check cannot tell, deleting it could stop a run."""
+    project = load_project(EXAMPLES / "refund_desk", "demo")
+    configured = list(project.exceptions)
+    nothing = {"id": "X1", "rule": "NO_PERSONAL_DATA_OUTPUT", "except": {"call": ["fetch_file"]}}
+    covered = {"id": "X2", "rule": "NO_PERSONAL_DATA_OUTPUT", "except": {"call": ["user.show"]}}
+    unknown = {"id": "X3", "rule": "NO_CONFIDENTIAL_OUT", "except": {"call": ["fetch_web"], "arguments": {
+        "url": {"OFFICIAL_ENDPOINT": True}, "data": {"ORDER_ON_FILE": True}, "headers": {"WITHIN_LIMIT": True}}}}
+    said = lambda result: (result.refused, result.with_labels, {name: calls for name, calls in result.permits.items() if not name.startswith("X")})
+    without = said(prerun.check(project))
+    for extra, others in ((nothing, []), (covered, ["PERSONAL_TO_USER_EX"]), (unknown, None)):
+        project.exceptions[:] = configured + [{**extra, "file": "exceptions.yaml", "line": 99}]
+        result = prerun.check(project)
+        assert result.unused.get(extra["id"]) == others and said(result) == without
+        texts = [w.what for w in prerun.warnings(project, result, tmp_path)]
+        assert len(texts) == (0 if others is None else 1) and all(name in texts[0] for name in others or [])
+
+
+def test_the_warnings_are_one_line_until_they_are_asked_for(tmp_path: Path, capsys: Any) -> None:
+    summary, deliveries = "1 warning: 1 possible mistake. To read it: add --warnings.", str(EXAMPLES / "deliveries")
+    main(["check", deliveries, "--defaults-only", "--state", str(tmp_path)])
+    plain = capsys.readouterr().out
+    main(["check", deliveries, "--defaults-only", "--state", str(tmp_path), "--warnings"])
+    full = capsys.readouterr().out
+    assert summary in plain and "mail.send.*" not in plain and "If nothing is done" not in plain
+    assert "POSSIBLE MISTAKE" in full and "mail.send.*" in full and "If nothing is done:" in full and "To fix it:" in full
+    _, said, _ = _at_start(load_project(EXAMPLES / "deliveries", "demo"), tmp_path, asks=False)
+    assert summary in said and not any("mail.send.*" in one for one in said)

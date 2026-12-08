@@ -1,0 +1,9 @@
+# test_llm_proxy (python scripts/test_llm_proxy.py): a test tool that stands in for an LLM, or relays to one.
+# It speaks the OpenAI chat API; to use a real LLM instead, set the address below and the model's name.
+name: "test_llm_proxy"
+provider: openai
+model: "test-llm-proxy"
+api_base: http://localhost:8099/v1
+temperature: 0.0
+max_tokens: 1024
+timeout: 300

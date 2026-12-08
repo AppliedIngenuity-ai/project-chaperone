@@ -1,0 +1,4 @@
+# Made-up orders. `refund_account` is where a refund is paid.
+orders:
+  - {order_number: "1042", item_id: "KETTLE-1", quantity: 2, price: "19.00", refund_account: "ACC-6721"}
+  - {order_number: "1043", item_id: "LAMP-2",   quantity: 1, price: "30.00", refund_account: "ACC-9155"}

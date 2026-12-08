@@ -15,19 +15,17 @@ smallest project that shows a refused call. Everything is made up, and nothing i
 python -m chaperone run examples/share_notes
 ```
 
-1. Before anything runs, the terminal goes through the five rules:
-   - Rule 1, `NOTHING_LEAVES_NETWORK`: type `1` to accept its exception (the mail server may be called).
-   - Rules 3, `NO_UNTRUSTED_DATA_TO_OUTPUT`, and 5, `NO_PERSONAL_DATA_OUTPUT`: each reports a **possible
-     violation**, the call `share_summary.MAIN: mail.send.message`. Type `4` at each: "keep this call forbidden, as
-     an acknowledged risk". (`1` would add an exception that permits the e-mail.)
-   - Then a name for the record.
-2. Open the address it prints. Press Start beside `share_summary`.
-3. The conversation shows the summary, "You fly on the 3rd.", marked "untrusted", "personal" and "written by the
-   LLM". The run then ends in `FAILED`: the e-mail was refused before the mail server was called.
-4. The refusal is listed on the tab "Rules and exceptions", under "Calls refused in the runs since the program
-   started", and on the tab "Log".
+1. Open the address it prints, and press *Continue to Approve*.
+2. Step 3 lists one module, `mail.send.message`: it could violate three rules, and the project's exceptions cover
+   one (the mail server may be called). Two remain, `NO_UNTRUSTED_DATA_TO_OUTPUT` and `NO_PERSONAL_DATA_OUTPUT`.
+   Press *Block all possible violations not addressed*, then *Continue to Run*. (*Except* on its line would permit
+   the e-mail.)
+3. Press *Run*. The page shows the summary, "You fly on the 3rd.", marked "untrusted", "personal" and "written by
+   the LLM". The run then ends in `FAILED`, with 1 call refused: the e-mail was refused before the mail server was
+   called.
+4. The refusal is in red above the drawing, and in the Log.
 
-To be asked again at the start, delete the folder `state/share_notes/demo`.
+To be asked again on step 3, press *Reset approvals* there, or delete the folder `state/share_notes/demo`.
 
 ## How it works
 

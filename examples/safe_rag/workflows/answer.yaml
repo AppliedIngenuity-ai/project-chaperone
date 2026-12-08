@@ -64,12 +64,12 @@ states:
       - {call: user.show, with: {report: "{vars.screen_none}", marks: "{vars.marks_none}"}}
     next: ASK
   BAD_REPLY:
-    steps: [{call: user.show, with: {report: {note: "The LLM's reply could not be read, so no answer is displayed. Ask the question again, or in other words. The tab Log has the type of the error; an answer cut at the model's max_tokens is said in llm.jsonl, in the state folder."}, marks: {}}}]
+    steps: [{call: user.show, with: {report: {note: "The LLM's reply could not be read, so no answer is displayed. Ask the question again, or in other words. The Log has the type of the error; an answer cut at the model's max_tokens is said in llm.jsonl, in the state folder."}, marks: {}}}]
     next: ASK
   NO_LLM:
-    steps: [{call: user.show, with: {report: {note: "The call of the LLM stopped on an error, so there is no answer. The tab Log has the error. If the LLM could not be reached: under the setup `local`, the LLM server that its model settings file names must be running on this machine. Under `hosted`, the environment variable that the settings file names in `api_key_env` must hold the key."}, marks: {}}}]
+    steps: [{call: user.show, with: {report: {note: "The call of the LLM stopped on an error, so there is no answer. The Log has the error. If the LLM could not be reached: under the setup `local`, the LLM server that its model settings file names must be running on this machine. Under `hosted`, the environment variable that the settings file names in `api_key_env` must hold the key."}, marks: {}}}]
     next: DONE
   FAILED:
-    steps: [{call: user.show, with: {report: {note: "Stopped on an error. The tab Log has its type and message."}, marks: {}}}]
+    steps: [{call: user.show, with: {report: {note: "Stopped on an error. The Log has its type and message."}, marks: {}}}]
     end: true
   DONE: {end: true}

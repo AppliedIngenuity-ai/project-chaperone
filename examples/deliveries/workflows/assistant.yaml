@@ -50,7 +50,7 @@ states:
       - {call: user.show,     with: {report: "{vars.screen}", marks: "{vars.marks}"}}
       - {call: user.describe, with: {prompt: "Your answer?", asked: "{vars.step.message}"}, save_as: reply}
     next: TURN
-  SEARCH:                                 # the terms are shown, then run
+  SEARCH:                                 # shows the search terms, then searches
     steps:
       - {call: get,         with: {value: {searching_mail_for: "{vars.step.terms}"}}, save_as: screen}
       - {call: labels_of,   with: {value: "{vars.screen}"}, save_as: marks}
@@ -112,7 +112,7 @@ states:
       - {call: store.add,         with: {store: DECLINED_LINKS, items: "{vars.declined}"}}
       - {call: store.remove,      with: {store: LINKS_TO_APPROVE, items: "{vars.declined}"}}
     next: ASK
-  ASK:                                    # after every option but done: what the user can do next, said once, here
+  ASK:                                    # after every option but done: lists what the user can do next
     steps:
       - {call: user.describe, with: {prompt: "Anything else? Name a carrier or a shop to search your mail for its senders (\"add FedEx\"). Say \"enter an address\" to type addresses in a box: an address typed here, in the chat, is not used. Also: stop monitoring a sender, review messages that could not be read, approve tracking links, or \"done\"."}, save_as: reply}
     next: TURN

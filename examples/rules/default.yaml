@@ -12,7 +12,7 @@ rules:
     never: {call: {where: {OUTPUT: true}}, carrying: {UNTRUSTED: true}}
   - id: NO_DESTRUCTIVE_ACTIONS
     never: {call: {where: {DESTRUCTIVE: true}}}
-  # Optional for a project; required for ours. It forbids passing a value that carries PERSONAL to a module whose
+  # Optional for a project; every example here imports it. It forbids passing a value that carries PERSONAL to a module whose
   # OUTPUT is true; the other rules allow personal data inside the network. A project that does not want it imports
   # a rules file without it: an importing file cannot remove an imported rule.
   - id: NO_PERSONAL_DATA_OUTPUT

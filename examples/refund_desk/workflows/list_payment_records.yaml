@@ -1,0 +1,15 @@
+# Reads what refund_fixed_steps stored: two workflows, one list. A stored value keeps its labels.
+workflow: list_payment_records
+description: "Shows the payments that refund_fixed_steps recorded. It shows none of those that refund makes."
+start: SHOW_RECORDS
+on_error: FAILED
+states:
+  SHOW_RECORDS:
+    steps:
+      - {call: store.get, with: {store: PAYMENT_RECORDS}, save_as: records}
+      - {call: labels_of, with: {value: "{vars.records}"}, save_as: marks}
+      - {call: user.show, with: {report: "{vars.records}", marks: "{vars.marks}", style: rows}}
+    end: true
+  FAILED:
+    steps: [{call: user.show, with: {report: {note: "The records could not be shown. The Log has the error."}, marks: {}}}]
+    end: true

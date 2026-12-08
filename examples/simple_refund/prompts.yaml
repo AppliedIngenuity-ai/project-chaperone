@@ -1,0 +1,14 @@
+# The one prompt. Nothing here is enforced: what a tool needs is in exceptions.yaml.
+agent:
+  answer: tool
+  system: |
+    You process one refund request for a shop. Call exactly one tool at a time, and nothing else.
+    Look up the order, then validate the refund. Pay it; if it is over the limit, send it for approval.
+    Then post the result to post_response_url with fetch_web, and call finish.
+    Give a saved value by its name, as {"saved": "refund"}, and never copy it.
+  user: "Process this refund request. Earlier calls that are not listed here: {left_out}."
+  now: |
+    Saved values, with their content: {saved}
+    Saved values available by name only: {names}
+    Labels of each saved value: {labels}
+    Call one tool.

@@ -1,8 +1,9 @@
-"""Remove every entry this system wrote, and nothing else. A purpose-built tool the owner runs by hand.
+"""Remove every entry this system wrote, and nothing else. No command runs `planned`, `marked_on_google` or `remove_all`:
+they are called from Python. The calendar client uses `_forget`.
 
 This is not a module: no workflow can call it, no model is involved, and it is not registered with the framework.
 It exists so the owner can recover if a run goes wrong. What it deletes is decided by exact id, from this
-system's own record of what it created (the entries file, and the history file behind it), and each entry is
+system's own record of what it created (the entries file, and the history file behind it). On Google, each entry is
 fetched and checked for this system's own mark before it is removed. The mark is a private property on the
 event, `chaperone_calendar=<system name>` and `key=<the entry's key>`, that the client writes on every entry it
 creates; nothing else writes it. An entry without this system's mark for this key is left alone and reported,
@@ -40,12 +41,11 @@ def planned(calendar: FileCalendar | GoogleCalendar, *, include_history: bool = 
             try:
                 rec = json.loads(line)
             except ValueError:
-                print(f"{calendar.history}, line {number} cannot be read: an entry named only there stays on the calendar; "
-                      "`cleanup --marked` finds it")
+                print(f"{calendar.history}, line {number} cannot be read. An entry recorded only on that line stays on the calendar.")
                 continue
             if rec.get("what") in ("created", "updated") and rec.get("key") in found and not found[rec["key"]]["calendar_id"] \
                     and found[rec["key"]]["from"] == "entries" and rec.get("event_id") == found[rec["key"]]["event_id"]:
-                found[rec["key"]]["calendar_id"] = rec.get("calendar_id")     # the calendar it was written on (review)
+                found[rec["key"]]["calendar_id"] = rec.get("calendar_id")     # the calendar it was written on
             if rec.get("what") in ("created", "updated") and rec.get("key") and rec["key"] not in found:
                 found[rec["key"]] = {"key": rec["key"], "title": rec.get("title", ""), "start": rec.get("start", ""),
                                      "event_id": rec.get("event_id"), "calendar_id": rec.get("calendar_id"), "batch": rec.get("batch"),
@@ -93,8 +93,8 @@ def remove_all(calendar: FileCalendar | GoogleCalendar, *, include_history: bool
                log: AccessLog | None = None, fetch: Callable[[urllib.request.Request], bytes] | None = None,
                say: Callable[[str], None] = print) -> dict[str, list[str]]:
     """Remove every entry this run's records name; or, with `marked`, every entry carrying that mark (on Google, asked
-    of Google for the one calendar this system created; for the file, from the records). Each is still checked for
-    the mark before it goes. Returns {"removed": keys, "kept": keys with why}."""
+    of Google for the one calendar this system created; for the file, from the records). On Google, each is checked for
+    the mark before it is deleted. Returns {"removed": keys, "kept": keys with why}."""
     log = log or getattr(calendar, "log", None) or AccessLog(None)
     want_system = parse_mark(marked)[0] if marked else calendar.system
     want_batch = parse_mark(marked)[1] if marked else None
@@ -146,7 +146,7 @@ def remove_all(calendar: FileCalendar | GoogleCalendar, *, include_history: bool
             _forget(calendar, item["key"], None, "deleted")
             log.record("calendar", "delete", key=item["key"], outcome="deleted")
             removed.append(item["key"])
-        calendar._write(entries)                              # the file holds what remains: nothing of ours
+        calendar._write(entries)                              # rewrite the files without the removed entries
     for key in removed:
         say(f"  removed {key}")
     for why in kept:

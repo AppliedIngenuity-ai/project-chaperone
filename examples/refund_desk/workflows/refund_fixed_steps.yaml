@@ -1,0 +1,111 @@
+# The same task as refund.yaml, built another way: this file fixes the order of the steps. The LLM copies the details
+# from the receipt, and then chooses only whether to ask for the payment. It gives bank_pay no argument, and is never
+# offered the bank, a file or the web. No state after the payment leads back to it.
+workflow: refund_fixed_steps
+description: "The same task with the steps fixed. The LLM copies the details, then chooses only whether to pay."
+start: RECEIVE_REQUEST
+max_states: 20
+on_error: FAILED
+states:
+  RECEIVE_REQUEST:
+    steps:
+      - {call: inbox.requests, save_as: requests}
+      - {call: user.choose_request, with: {requests: "{vars.requests}", prompt: "Which request is handled? Tick one."}, save_as: request}
+      - {call: settings.receipt_service, save_as: receipt_service}      # before any payment, so that it cannot fail after one
+      - {call: get, with: {value: {count: 0}}, save_as: errors}
+    on_error: NOT_PAID
+    next: COPY_DETAILS
+
+  COPY_DETAILS:                           # the LLM is passed only the receipt. Code looks for each detail in that receipt
+    steps:
+      - {call: llm.copy_details, with: {receipt: "{vars.request.receipt}"}, save_as: copied}
+      - {call: validate_receipt, save_as: valid, with: {receipt: "{vars.request.receipt}", order_id: "{vars.copied.order_id}", account_id: "{vars.copied.account_id}",
+         product_id: "{vars.copied.product_id}", amount: "{vars.copied.amount}", date: "{vars.copied.date}"}}
+    on_error: COUNT_COPY_ERROR
+    next: CHECK_REFUND
+
+  COUNT_COPY_ERROR:                       # the LLM is asked again, and is not told why; the third error ends the run
+    steps:
+      - {call: counter.add_one, with: {count: "{vars.errors.count}", limit: 3}, save_as: errors}
+    next: {switch: "{vars.errors.limit_reached}", goto: {true: NOT_PAID, false: COPY_DETAILS}}
+
+  CHECK_REFUND:                           # code only
+    steps:
+      - {call: check_refund, save_as: checked, with: {order_id: "{vars.valid.order_id}", account_id: "{vars.valid.account_id}",
+         product_id: "{vars.valid.product_id}", amount: "{vars.valid.amount}", date: "{vars.valid.date}"}}
+      - {call: store.get, with: {store: PAYMENT_RECORDS}, save_as: records}
+      - {call: payment_records.stop_repeat, with: {records: "{vars.records}", order_id: "{vars.checked.order_id}"}, save_as: repeat}
+    on_error: REFUND_NOT_ALLOWED
+    next: DECIDE_PAYMENT
+
+  DECIDE_PAYMENT:                         # the LLM chooses one of two tools. Neither has an argument, and neither pays
+    steps:
+      - call_one_of:
+          request_payment: {description: "Ask for this refund to be paid. Its details were checked.", save_as: requested}
+          finish: {description: "End this request with no refund.", save_as: finished}
+        chosen_by: llm.choose_payment
+        vars: {request.message: value}
+        history: 0
+        max_chars: 40000
+        save_as: pay_choice
+    on_error: COUNT_CHOICE_ERROR
+    next: {switch: "{vars.pay_choice.name}", goto: {request_payment: PAY_REFUND, finish: NOT_PAID}}
+
+  COUNT_CHOICE_ERROR:                     # nothing was paid, so the LLM can be asked again; copy errors count toward the same limit
+    steps:
+      - {call: counter.add_one, with: {count: "{vars.errors.count}", limit: 3}, save_as: errors}
+    next: {switch: "{vars.errors.limit_reached}", goto: {true: NOT_PAID, false: DECIDE_PAYMENT}}
+
+  PAY_REFUND:                             # code only, once: an error never leads back here
+    steps:
+      - {call: bank_pay, with: {order_id: "{vars.checked.order_id}", amount: "{vars.checked.amount}", account: "{vars.checked.account}"}, save_as: payment}
+    on_error: PAYMENT_NOT_CERTAIN
+    next: RECORD_AND_POST
+
+  RECORD_AND_POST:                        # code only: the record first, so that a failed post does not lose it
+    steps:
+      - {call: get, save_as: record, with: {value: {order_id: "{vars.checked.order_id}", amount: "{vars.checked.amount}",
+         payment_id: "{vars.payment.payment_id}", status: "paid"}}}
+      - {call: store.add, with: {store: PAYMENT_RECORDS, items: ["{vars.record}"]}, save_as: recorded}
+      - {call: make_receipt, with: {payment_id: "{vars.payment.payment_id}"}, save_as: receipt}
+      - {call: fetch_web, with: {url: "{vars.receipt_service}", data: "{vars.receipt}"}, save_as: posted}
+    on_error: RECEIPT_MISSING
+    next: DONE
+
+  DONE:
+    steps:
+      - {call: get, with: {value: {note: "The refund was paid, and its receipt was posted.", record: "{vars.record}", post: "{vars.posted}"}}, save_as: screen}
+      - {call: labels_of, with: {value: "{vars.screen}"}, save_as: marks}
+      - {call: user.show, with: {report: "{vars.screen}", marks: "{vars.marks}"}}
+    end: true
+  NOT_PAID:
+    steps: [{call: user.show, with: {report: {note: "No refund was paid in this run. The Log has each call."}, marks: {}}}]
+    end: true
+  REFUND_NOT_ALLOWED:
+    steps:
+      - {call: get, with: {value: {note: "No refund was paid in this run: a check before the payment failed.", check_error: "{error.type}"}}, save_as: screen}
+      - {call: labels_of, with: {value: "{vars.screen}"}, save_as: marks}
+      - {call: user.show, with: {report: "{vars.screen}", marks: "{vars.marks}"}}
+    end: true
+  PAYMENT_NOT_CERTAIN:                    # recorded too: this workflow then pays nothing more for the order
+    steps:
+      - {call: get, save_as: record, with: {value: {order_id: "{vars.checked.order_id}", amount: "{vars.checked.amount}",
+         payment_id: "not known", status: "not certain"}}}
+      - {call: store.add, with: {store: PAYMENT_RECORDS, items: ["{vars.record}"]}, save_as: recorded}
+      - {call: get, with: {value: {note: "PAYMENT NOT CERTAIN: the payment ended in the error below. If it is refused, the bank was not called. After any other error, the refund may have been paid: check with the bank. No receipt was posted.",
+                                   payment_error: "{error.type}", record: "{vars.record}"}}, save_as: screen}
+      - {call: labels_of, with: {value: "{vars.screen}"}, save_as: marks}
+      - {call: user.show, with: {report: "{vars.screen}", marks: "{vars.marks}"}}
+    end: true
+  RECEIPT_MISSING:
+    steps:
+      - {call: get, with: {value: {note: "RECEIPT MISSING: the refund was paid. After that, its record or its receipt failed. The Log says which.", payment: "{vars.payment}"}}, save_as: screen}
+      - {call: labels_of, with: {value: "{vars.screen}"}, save_as: marks}
+      - {call: user.show, with: {report: "{vars.screen}", marks: "{vars.marks}"}}
+    end: true
+  FAILED:
+    steps:
+      - {call: get, with: {value: {note: "Stopped on an error of the workflow. A payment may have been made. The Log has each call.", error_type: "{error.type}"}}, save_as: screen}
+      - {call: labels_of, with: {value: "{vars.screen}"}, save_as: marks}
+      - {call: user.show, with: {report: "{vars.screen}", marks: "{vars.marks}"}}
+    end: true

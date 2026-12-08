@@ -1,0 +1,9 @@
+# The scenarios that the page offers: which documents are asked about. Each names a setup of this project (setups/),
+# which is loaded when the scenario is chosen. Both use the LLM server that configs/llm/local.yaml names.
+scenarios:
+  - name: "The Federalist Papers"
+    description: "The 85 essays in the folder corpus."
+    setup: local
+  - name: "arXiv abstracts"
+    description: "Abstracts of arXiv papers in cs.AI. Fetch them first: python scripts/load_arxiv.py --category cs.AI --since 2025-11-14"
+    setup: arxiv

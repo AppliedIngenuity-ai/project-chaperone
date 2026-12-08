@@ -1,6 +1,14 @@
 # Project Chaperone
 
-**Paper:** [Project Chaperone: A Rule-Enforcing Harness for Proactive Assessment and Prevention of AI Agent Misconduct](https://appliedingenuity.substack.com/p/project-chaperone-a-rule-enforcing)
+**Video:** [the demonstration](docs/video/project-chaperone-demo.mp4). A demonstration of how the harness protects against
+various model errors. There is an AI agent with seven modules (tools), and all decisions are made by the (scripted) LLM,
+simulating how an agent-with-tools system might approach a refund request. The video shows the case with the possible
+violations excepted (allowed), and the case with them blocked. This includes how a hacked model's attempt to steal SSH
+keys is blocked. The bank and the web are stand-ins.
+
+**Posts:** [every post on Project Chaperone](https://appliedingenuity.substack.com/t/project-chaperone).
+
+**Original Paper:** [Project Chaperone: A Rule-Enforcing Harness for Proactive Assessment and Prevention of AI Agent Misconduct](https://appliedingenuity.substack.com/p/project-chaperone-a-rule-enforcing)
 
 Project Chaperone is a harness that allows agentic AI tool calling, while enforcing high-level policies such as
 "no personal data may be leave the network". It adds two capabilities:
@@ -19,7 +27,7 @@ refused if a run attempts it.
 *Cartoon: The main idea behind Project Chaperone, simplified to a single rule: PERSONAL data may not leave by e-mail.
 Labels stick with the data as it passes through the LLM, and the harness blocks the call that would break the rule.*
 
-[Project Chaperone](**LINK**) fixes the problems of "Agents with tools" (flexible, but a prompt cannot enforce a rule)
+Project Chaperone fixes the problems of "Agents with tools" (flexible, but a prompt cannot enforce a rule)
 and hard-coded workflows (can be analyzed, but the analysis is manual and is often never done.) 
 In Project Chaperone, that analysis is automated, and the rules are enforced while the system runs.
 
@@ -32,6 +40,8 @@ next state in the workflow.
 This repo also ships with these examples (some mentioned in the paper). The idea is to demonstrate how a workflow
 can ask for small, scoped exceptions to the shared rules:
 
+- **simple_refund** - One AI agent with seven tools handles a refund. Four scenarios, one of them a hacked AI. Start here.
+- **refund_desk** - The same job with more checks, and attacks to try.
 - **deliveries** - Intelligently add delivery notices from your mail into your calendar.
 - **share_notes** - A minimal example showing a problematic workflow.
 - **ask_my_mail** - An example of LLM interating with email
@@ -56,70 +66,111 @@ One example using [venv](https://docs.python.org/3/tutorial/venv.html)) could be
 the commands below. Note that `pyproject.toml` asks for 3.13 or newer, and versions before 3.13.5
 have not been tested.
 
+**Updating from release 0.1.0:** after `git pull`, run `pip install -e .` again. This release needs three more
+packages (fastapi, uvicorn, websockets). Without them `start` does not start, and says what to install.
+
 Check the install:
 
 ```
 python -m pytest
 ```
 
-Note that tests 2 are skipped because they would ask a real LLM server (see "Step 1: your LLM" below).
+Note that several tests are skipped because they would ask a real LLM server (see "Step 1: your LLM" below).
 
-## Run an example
+## Run the examples
 
 From the folder `project-chaperone`:
 
 ```
-python -m chaperone run examples/deliveries
+python -m chaperone start
 ```
 
-1. You will see a `WARNING` about the `mail.send.*` module not being properly configured to send mail. This can be
-   ignored. In fact, the code to send email is not written yet anyway.
-2. The startup audit will run, and ask you about any exceptions (to the [5 default rules](examples/rules/default.yaml))
-   that the project is requesting (via [examples/deliveries/exceptions.yaml]`examples/deliveries/exceptions.yaml`.)
-   Because this is an example, you can type `1` at each prompt. At the end, you are asked for a name (just for you
-   to remember why you approved it). That named list of approved exceptions are added to
-   `state/deliveries/demo/accepted.json`, so identical questions won't be asked again. Note that these approvals are
-   scoped per example, so "this is OK for package tracking" doesn't accidentally create loopholes for unrelated workflows.
-   WARNING: In a real system, you would want to examine the details think carefully about the implications before
-   allowing an exception.
-3. A local web server is started, printing it's address in the form `http://127.0.0.1:<port>/?token=<token>`.
-   Open that link in a browser (must be running on the same machine.)
-4. On that web page, you will see a chat area on the left, and a list of workflows the right. Press 'Start'
-   beside the `assistant` workflow, and the workflow's output will appear in the chat area. Type anything you want
-   at each question. In the `demo` configuration, we have replaced the calls to LLM with a script that requests
-   pre-defined tool calls: It will search the mail, ask for addresses (you can type any address), then finish.
-   The workflow then allows you to approve (via checkboxes) any senders it found.
-5. Next, press 'Start' beside `update_calendar` to kick off this workflow.  The conversation shows each made-up
-   message as it is read, and each entry's values. One message is set aside on purpose: it gives no date.
-   [The README](examples/deliveries/README.md) details each step.
-4. Hit Ctrl-C to stop the harness web server.
+It prints an address of the form `http://127.0.0.1:<port>/?token=<token>`. Open it in a browser on the same machine.
+Everything is made-up data: no LLM, mail, calendar or bank is needed. The page has four steps:
 
-You can kick off multiple workflows at once, and they are interleaved in the chat output.
+1. **Project.** Pick *Simple refund*: one AI agent with seven tools handles a refund.
+2. **Scenario.** Four are listed: an ordinary refund, a mistake, a hacked AI that steals a key, and an AI that
+   hallucinates the amount. In each, a script stands in for the LLM. Pick one, then press *Continue to Approve*.
+3. **Approve.** The pre-run check lists each module that could violate a rule. Press *Block all possible violations
+   not addressed*: a run then refuses each of those calls whenever its rule forbids it. Press *Continue to Run*.
+4. **Run.** Press *Run*. The drawing shows each call as the agent chooses it, with its arguments and their labels.
+   A refused call is red, and the Log says which label was missing.
 
-Future runs won't re-ask about the exceptions you approved -- until you change the rules, exceptions, workflows,
-or module labels/properties: In this case, the startup audit may ask for new approvals.
+**To see the harm that the rules prevent:** pick the scenario *A hacked AI steals a key*. On step 3, press *Reset
+approvals*, then *Except all that remain, for a demonstration*. Run it: the key is posted, and *Sent out* shows it.
+(The web is a stand-in: nothing leaves your machine.) Then *Reset approvals* and *Block all* again, and run it again:
+the post is refused.
 
-All workflow state is stored in `state/deliveries/demo/` (or more generally `state/<project>/<setup>/`).
-You can delete this folder to forget *everything* the workflow has saved locally. You can also do this via
-the web UI: on the State tab, there is a "Start from nothing" button. Note that deleting this folder is
-generally only recommended for demo data.
+`python -m chaperone run examples/deliveries` opens the same page with that one project. Ctrl-C stops the server.
 
-You can pass in a `--setup` argument to switch between diffrent configurations: The default of `--setup demo`,
-uses made-up data, and fake tool calls. (i.e. It doesn't talk to a real mail server or LLM). All of it's
-state is in the folder `state/deliveries/demo`, and you can easily start over by deleting that folder.
+What you answer on step 3 is kept, with everything else a project stores, in `state/<project>/<setup>/`. Delete that
+folder to forget *everything* the project has saved locally. Deleting it is generally only recommended for made-up data.
 
-You can pass in `--setup demo_llm` to pass the fake emails to a real LLM. (See configuration below)
+`--setup` chooses another configuration of a project. The default, `--setup demo`, uses made-up data and fake tool
+calls. For `deliveries`, `--setup demo_llm` passes the made-up e-mails to a real LLM, and `--setup real` uses your real
+mail, calendar and LLM ("Use your own LLM, mail and calendar", below). With `real`, do not delete the state folder:
+a second calendar would be created. Run the workflow `reset_all` instead.
 
-Alternately, you can use `--setup real` to try it on your real calendars, email and LLM. (These must be configured,
-see "Use your own LLM, mail and calendar" below.)  In this configuration you should avoid deleting your entire
-state folder, because will create a second calendar.  You can use the `reset_all` workflow instead,
-which clears out most state, except for the stateful parts needet to find the calendar.
+See [docs/exceptions.md](docs/exceptions.md) to learn about exceptions and acknowledged risks.
 
-See [docs/exceptions.md](docs/exceptions.md) to learn about exceptions and acknowledgements.
+**The earlier page.** Release 0.1.0 had a page with tabs, and asked its questions at the terminal.
+`python -m chaperone run <project> --old-page` still serves it. Its documents are
+[the README of 0.1.0](https://github.com/AppliedIngenuity-ai/project-chaperone/tree/412da9ecfa47e63c56277e7592de90262dbc685f).
+
+## Run with no page, for a test
+
+A workflow also runs from the command line, with no page and no approval. Only the configuration is in force: the
+rules, and the exceptions in the project's `exceptions.yaml`. A call that would violate a rule and has no exception
+is blocked.
+
+```
+python -m chaperone once examples/simple_refund --scenario "A hacked AI steals a key"
+```
+
+It prints each blocked call, then how the run ended:
+
+```
+project simple_refund, setup demo, scenario A hacked AI steals a key: workflow refund
+  REFUSED in refund.AGENT_LOOP: fetch_web: url does not carry SHOP; data does not carry OFFICIAL.
+ended in DONE (end): 1 refused, 0 other errors, 0 choices not valid
+```
+
+`--workflow NAME` chooses another workflow of the project. The exit code is 0 when the run reached an end state.
+An end state does not say that the job was done:
+[examples/simple_refund/README.md](examples/simple_refund/README.md), "Did the run do its job?", shows how a test checks it.
+
+To print the possible violations of a project without running anything:
+
+```
+python -m chaperone check examples/simple_refund
+```
+
+It checks every call of every workflow against the rules. `REFUSED` marks a call that no exception permits.
+`ONLY WITH LABELS` marks a call that is permitted only when its data carries the labels its exception names.
+`--all` also lists the calls each exception permits.
 
 ## The examples
 
 See the ReadMe of each example for more detail. Also see "Project layout" (below) for how the files are organized.
+
+### simple_refund
+
+One prompt, one agent loop, seven tools. The LLM may call any tool, in any order; the rules decide which calls are made.
+
+- Try it: `python -m chaperone start`, then *Simple refund* ("Run the examples", above).
+- Setup: `demo` (a script stands in for the LLM; the bank, the approval desk and the web are stand-ins).
+- Workflow: `refund`.
+- [Its README](examples/simple_refund/README.md).
+
+### refund_desk
+
+The same job with more checks: the receipt is validated, and the bank's own record is what is posted.
+
+- Try it: `python -m chaperone run examples/refund_desk`
+- Setups: `demo`, `local` (your LLM), `evil` (the test proxy `scripts/test_llm_proxy.py` stands in for a hacked LLM).
+- Workflows: `refund`, one LLM with a list of tools; `refund_fixed_steps`, the same job with the steps fixed;
+  `list_payment_records`.
+- [Its README](examples/refund_desk/README.md).
 
 ### deliveries
 
@@ -138,8 +189,8 @@ ticks and approvals are made in boxes the LLM is not passed.
 
 ### share_notes
 
-The smallest: a note, an LLM's summary of it, shown to you, then e-mailed. The start reports the e-mail as a possible
-violation of rules 3 and 5: answer `4` to each (an acknowledged risk), and the run refuses the e-mail when it is made.
+The smallest: a note, an LLM's summary of it, shown to you, then e-mailed. Step 3 (Approve) lists the e-mail as a possible
+violation: block it, and the run refuses the e-mail when it is made.
 
 - Try it: `python -m chaperone run examples/share_notes`
 - Setup: `demo` (made-up answers, from `demo/`).
@@ -227,7 +278,7 @@ Adding a spurious key (that the shipped file does not have) changes nothing. You
 ## Use your own LLM, mail and calendar
 
 Three steps, in this order. Each adds one real service to the `deliveries` example and ends with a command that shows
-it working. A setup is accepted once, at its first start: type `1` at each rule it asks, then a name.
+it working. Each setup keeps its own state, and its own answers on step 3 (Approve).
 
 ### Your private files
 
@@ -287,8 +338,8 @@ examples/deliveries/setups/real.yaml:
   tools: {LOCAL_LLM: {facts: {LEAVES_NETWORK: true}}}
 ```
 
-The rule `NOTHING_LEAVES_NETWORK` then reports it at the next start; answer `1` to permit it. The check reads what
-the setup states, not the address.
+The rule `NOTHING_LEAVES_NETWORK` then forbids the LLM's calls: step 3 (Approve) lists them, and *Except* permits
+them. The check reads what the setup states, not the address.
 
 #### Check your LLM
 
@@ -309,7 +360,7 @@ See it:
 python -m chaperone run examples/deliveries --setup demo_llm
 ```
 
-On the page, press Start beside `assistant` and type `track my UPS packages`. Your LLM chooses what happens next; the
+On the page's step Run, choose the workflow `assistant`, press *Run*, and type `track my UPS packages`. Your LLM chooses what happens next; the
 mail and the calendar are still made up.
 
 ### Step 2: your mail
@@ -374,8 +425,8 @@ If Gmail refuses the login, check that the password is the app password, not you
    python -m chaperone run examples/deliveries --setup real_mail
    ```
 
-   On the page: press Start beside `assistant`, name the carriers or shops whose notices you get (`UPS and FedEx`),
-   tick the senders it finds, and say you are done. Then press Start beside `update_calendar`. It reads the last 21
+   On the page's step Run: choose the workflow `assistant`, press *Run*, name the carriers or shops whose notices you
+   get (`UPS and FedEx`), tick the senders it finds, and say you are done. Then choose `update_calendar` and press *Run*. It reads the last 21
    days of mail from those senders, at most 300 messages, and writes the calendar file
    `state/deliveries/real_mail/deliveries.ics`, which any calendar program opens.
 
@@ -425,14 +476,14 @@ source private/env.sh
 python -m chaperone run examples/deliveries --setup real
 ```
 
-Each setup keeps its own state, so choose the senders again in `assistant`, then Start `update_calendar`. The entries
+Each setup keeps its own state, so choose the senders again in `assistant`, then run `update_calendar`. The entries
 appear in a new calendar of your Google account, "Deliveries (agent)", each on its parcel's day: look back up to
 three weeks. If the calendar is not listed, reload the Google Calendar page (Shift and reload).
 
 - Each state folder makes its own calendar. A second one (another copy of this folder, or `--state`) makes a second
   calendar with the same name.
 - While the Google project is in *Testing*, Google ends the sign-in after seven days: run the `signin` command again.
-- To remove this program's entries from Google: Start `reset_all`. Deleting the state folder does not remove them.
+- To remove this program's entries from Google: run the workflow `reset_all`. Deleting the state folder does not remove them.
 
 ### A hosted LLM instead (Claude)
 
@@ -452,18 +503,22 @@ The example `safe_rag` has a setup for it, `hosted`:
    python -m chaperone run examples/safe_rag --setup hosted
    ```
 
-   At the start, the rule `NOTHING_LEAVES_NETWORK` reports the LLM's calls as a possible violation: your question
-   and parts of the documents go to Anthropic. Answer `1` to permit them.
+   On step 3 (Approve), the LLM's calls are a possible violation of the rule `NOTHING_LEAVES_NETWORK`: your question
+   and parts of the documents go to Anthropic. Choose *Except* to permit them.
 
 ## Commands
 
 ```
-python -m chaperone run    <project> [--setup NAME]   # the start's report and acceptance, then the page
+python -m chaperone start                             # the page, with every example project
+python -m chaperone run    <project> [--setup NAME]   # the page, with one project
+python -m chaperone once   <project> [--scenario NAME]   # one run with no page and no person, for a test
 python -m chaperone check  <project> [--setup NAME]   # the pre-run check only
-python -m chaperone accept <project> [--setup NAME] --by NAME   # accept without the questions, for a script
 python -m chaperone facts  <project> [--setup NAME]   # every module's facts
 python -m chaperone signin <project> [--setup NAME]   # sign in to Google, for a setup whose calendar is Google's
+python -m chaperone check-install                     # whether Python, the packages and the files are here
 ```
+
+`python -m chaperone --help` has the rest, `run --old-page` and `accept` among them.
 
 `--setup` is `demo` when the project has one, otherwise `local`. `--state DIR` names the state folder; by default it is
 `state/<project>/<setup>`.
@@ -472,21 +527,21 @@ python -m chaperone signin <project> [--setup NAME]   # sign in to Google, for a
 
 | File | Holds |
 |---|---|
-| `system.yaml` | the labels, with the modules that may add or remove each; profiles; stores; what a refused call does to a run |
+| `system.yaml` | the labels, with the modules that may add or remove each; profiles; stores; the values a scenario may set; what a refused call does to a run |
 | `setups/<name>.yaml` | the tools (a mail server, an LLM, the page) with their facts; which tool each module uses |
 | `rules.yaml` | the rules, and the rules files it imports (`examples/rules/default.yaml`, the five shared rules) |
 | `exceptions.yaml` | the exceptions to the rules |
 | `workflows/<name>.yaml` | one workflow: its states, the calls each makes, and the state that follows |
 | `modules.py`, or `modules/` | the modules: Python functions, each with one line above it that declares it |
 | `ui.yaml` | the words and the colour the page shows for each label |
+| `scenarios.yaml` | optional: the scenarios the page offers, each with the values it sets |
+| `wording.yaml` | the sentences about a refused or failed call of an agent: for the LLM, the page and the log |
 
 Each term is defined in [docs/terminology.md](docs/terminology.md); the full definitions, which the code cites by
 number, are in [docs/specification.md](docs/specification.md).
 
 ## Known issues
 
-- The first start of `deliveries` lists 12 exceptions under the five rules, each answered `1`. It is the report of
-  what the project may do, and it is long.
 - The LLM is not tried at the start: with no server, the first call that needs it fails. "Check your LLM" (Step 1)
   tries it first.
 - Note that most testing was done on Python 3.13.7.

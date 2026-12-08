@@ -8,7 +8,7 @@ labels:
 default_style: fields
 styles:
   fields: {layout: one_part_per_line}
-  passages: {layout: passages}             # the documents of the workflow multi_pass: a box for each, its chunks closed on their best sentences
+  passages: {layout: passages}             # the documents of the workflows single_pass and multi_pass: a box for each, each chunk showing only its best sentences until opened
 workflow_order: [single_pass, multi_pass, answer, typical_rag, just_ask_the_llm]
 panes: []
-state_tab: true                           # the tab "State": every stored value and each run's saved values; false removes it
+state_tab: true                           # the old page's tab "State": every stored value and each run's saved values; false removes it

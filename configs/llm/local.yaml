@@ -1,5 +1,5 @@
-# Your LLM server. Every setup that uses an LLM in your network reads this file: in deliveries, demo_llm, real_mail
-# and real; in safe_rag, local and arxiv. Any server that speaks the OpenAI chat API: llama.cpp's llama-server,
+# Your LLM server. Every setup that names this file reads it: in deliveries, demo_llm, real_mail and real; in safe_rag,
+# local and arxiv; in refund_desk, local; in simple_refund, demo (its choice LOCAL_LLM). Any server that speaks the OpenAI chat API: llama.cpp's llama-server,
 # Ollama, vLLM, LM Studio. As shipped: Qwen3.6-35B-A3B on port 8077, the model and server the published measurements
 # used. llama-server's default port is 8080; Ollama's address is http://localhost:11434/v1.
 name: "the LLM server of configs/llm/local.yaml"   # how error messages name this server

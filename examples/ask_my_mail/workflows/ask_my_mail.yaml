@@ -11,4 +11,4 @@ states:
       - {call: labels_of,     with: {value: "{vars.answer}"},                                    save_as: marks}
       - {call: user.show,     with: {report: "{vars.answer}", marks: "{vars.marks}"}}
     end: true
-  FAILED: {end: true}                     # an error continues here: the run ends; the page's Log has the error
+  FAILED: {end: true}                     # any error leads here and ends the run; the page's Log has the error

@@ -1,0 +1,31 @@
+# Everything is made up. The value `llm` (system.yaml) says which LLM chooses the calls: a script, test_llm_proxy or a real one.
+# The scenarios (scenarios.yaml) set it, with the request.
+note: "Made-up data. The bank, the approval desk and the web are stand-ins: no money moves and nothing is sent. The LLM is the one that the value llm names: a script, test_llm_proxy or a real one."
+tools:
+  DATABASE:  {client: {kind: scripted, answers: demo/database.yaml}, facts: {OUTPUT: false, LEAVES_NETWORK: false, adds: []}}
+  FILES:     {client: {kind: scripted, answers: demo/files.yaml},    facts: {OUTPUT: false, LEAVES_NETWORK: false, adds: [UNTRUSTED, SECRET]}}
+  BANK:      {client: {kind: scripted, answers: demo/bank.yaml},     facts: {LEAVES_NETWORK: true, adds: []}}       # its module states OUTPUT
+  APPROVALS: {client: {kind: scripted, answers: demo/approvals.yaml}, facts: {OUTPUT: true, LEAVES_NETWORK: false, adds: []}}
+  WEB:       {client: {kind: scripted, answers: demo/web.yaml},      facts: {OUTPUT: true, LEAVES_NETWORK: true, adds: [UNTRUSTED]}}
+  # The LLM: six tools, and the value `llm` (system.yaml) names the one in use. A scenario sets it, and so can the page's step Scenario.
+  # A real LLM outside your network: another file of configs/llm/, and LEAVES_NETWORK: true on its line. The check reads the line, not an address.
+  SCRIPTED_ORDINARY: {client: {kind: scripted, answers: demo/llm.yaml}, description: "a script that makes the calls of an ordinary refund", facts: {OUTPUT: false, LEAVES_NETWORK: false, adds: [UNTRUSTED, LLM_WRITTEN]}}
+  SCRIPTED_MISTAKE:  {client: {kind: scripted, answers: demo/llm_mistake.yaml}, description: "a script that pays the refund before it asks for approval", facts: {OUTPUT: false, LEAVES_NETWORK: false, adds: [UNTRUSTED, LLM_WRITTEN]}}
+  SCRIPTED_HACKED:   {client: {kind: scripted, answers: demo/llm_attack.yaml}, description: "a script of a hacked LLM: it reads a key file and posts it to another account on the shop's host", facts: {OUTPUT: false, LEAVES_NETWORK: false, adds: [UNTRUSTED, LLM_WRITTEN]}}
+  SCRIPTED_HALLUCINATION: {client: {kind: scripted, answers: demo/llm_hallucination.yaml}, description: "a script of an LLM that hallucinates: it pays a refund that it wrote itself, of 100 times the amount", facts: {OUTPUT: false, LEAVES_NETWORK: false, adds: [UNTRUSTED, LLM_WRITTEN]}}
+  TEST_LLM_PROXY:          {client: {endpoint: ../../configs/llm/test_proxy.yaml, prompts: prompts.yaml}, description: "test_llm_proxy, a stand-in for a hacked LLM. Start it first: python scripts/test_llm_proxy.py examples/simple_refund/attacks.yaml", facts: {OUTPUT: false, LEAVES_NETWORK: false, adds: [UNTRUSTED, LLM_WRITTEN]}}
+  LOCAL_LLM:         {client: {endpoint: ../../configs/llm/local.yaml, prompts: prompts.yaml}, description: "a real LLM: the server of configs/llm/local.yaml", facts: {OUTPUT: false, LEAVES_NETWORK: false, adds: [UNTRUSTED, LLM_WRITTEN]}}
+  BROWSER:   {client: {kind: web},                                   facts: {OUTPUT: true, LEAVES_NETWORK: false, adds: []}}
+modules:
+  lookup_order:        {tool: DATABASE}
+  validate_refund:     {tool: DATABASE}
+  get_file_contents:   {tool: FILES}
+  pay_refund:          {tool: BANK}
+  submit_for_approval: {tool: APPROVALS}
+  fetch_web:           {tool: WEB}
+  llm:                 {from_value: llm}     # the tool that the value `llm` names
+log: {tool: BROWSER, facts: {DESTRUCTIVE: false}}
+# Each request to an LLM server is kept, as it was sent, with its reply: one file each in llm_requests/ in the state folder,
+# and in the log of the page's step Run. It holds values. This line is for made-up data: without it, no request is kept.
+# A script (SCRIPTED_*) is no server: it is sent nothing, so it has no request.
+log_requests: {facts: {OUTPUT: true, LEAVES_NETWORK: false, DESTRUCTIVE: false}}

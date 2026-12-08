@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 import shutil
@@ -17,9 +18,11 @@ import pytest
 
 from chaperone.errors import ConfigError
 from chaperone import load_project, prerun
+from chaperone.load import add_user_exceptions
 from chaperone.values import Problem
 from chaperone.clients import Scripted, build_tools
 from chaperone.web import Page, Session, WebClient, render, render_report
+from tests.test_engine import copy_of
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 UI = {"labels": {"UNTRUSTED": {"words": "untrusted", "colour": "#b3261e"}, "CHECKED": {"words": "checked", "colour": "#1e7a1e"}},
@@ -67,8 +70,12 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-@pytest.fixture
-def open_session(tmp_path: Path):
+LIVE = all(importlib.util.find_spec(name) for name in ("fastapi", "uvicorn", "websockets"))
+
+
+@pytest.fixture(params=["standard library", pytest.param("FastAPI", marks=pytest.mark.skipif(not LIVE, reason="FastAPI, uvicorn or websockets is not installed"))])
+def open_session(tmp_path: Path, request: pytest.FixtureRequest):
+    """Every test of the page runs on both servers."""
     sessions = []
 
     def make(name: str, *edits: tuple[str, str, str], files: dict[str, str] | None = None) -> tuple[Session, Visitor]:
@@ -83,9 +90,15 @@ def open_session(tmp_path: Path):
             text = (folder / file).read_text()
             assert old in text
             (folder / file).write_text(text.replace(old, new, 1))
-        session = Session(load_project(folder, "demo"), tmp_path / "state")
+        session = Session(load_project(folder, "demo"), tmp_path / "state", live=request.param == "FastAPI")
         threading.Thread(target=session.serve_forever, daemon=True).start()
         sessions.append(session)
+        for _ in range(100):                                 # until it answers: FastAPI's begins a moment later
+            try:
+                Visitor(session).request("/")
+                break
+            except OSError:
+                time.sleep(0.05)
         return session, Visitor(session)
     yield make
     for session in sessions:
@@ -138,8 +151,8 @@ def test_a_risk_acknowledged_at_the_start_lets_a_run_start_and_the_tab_lists_the
         session.runs["share_summary"]["thread"].join(timeout=10)
         assert session.runs["share_summary"]["outcome"].state == "FAILED"                 # the refusal took the error route
         page = render(session, "check")
-        assert "calls acknowledged as a risk: refused when made" in page and "acknowledged_risks.yaml" in page
-        assert "Acknowledged risk: a run refuses this call when it is made." in page
+        assert "calls acknowledged as a risk: refused each time the rule forbids them" in page and "acknowledged_risks.yaml" in page
+        assert "Acknowledged risk: a run refuses this call each time the rule forbids it." in page
         at = page.index("Calls refused in the runs since the program started")
         assert "None." not in page[at:at + 400]
         row = page[page.index("share_summary.MAIN", at):]
@@ -387,7 +400,7 @@ def test_the_log_tab_has_every_error_with_its_message_and_what_the_llm_gave(open
     visitor.wait_for("ended in DONE", "/state")
     page = visitor.request("/log")[1]
     assert "<td>bad_values</td><td>the date is not in a form this check reads</td>" in page and "&quot;date&quot;: &quot;delayed&quot;" in page
-    assert "update_calendar · every call" in page and "location.reload" not in page and "side.innerHTML" not in page   # it is not drawn again: its text can be copied
+    assert "update_calendar · every line" in page and "location.reload" not in page and "side.innerHTML" not in page   # it is not drawn again: its text can be copied
     assert f"{session.state / 'access.jsonl'}</code></td><td>every call of every run" in page             # which file holds what
     held = visitor.request("/values")[1]
     assert "the date is not in a form this check reads" in held                            # and with the message set aside, in the store
@@ -462,3 +475,277 @@ def test_news_of_a_run_is_displayed_only_when_ui_yaml_says_show_updates() -> Non
     page = Page()
     WebClient(page).show({"note": "x"}, {})                                              # a show that is no news is always displayed
     assert len(page.transcript) == 1
+
+
+# ---- unusual input, and failures --------------------------------------------------------------------------------------
+
+def accepted_desk(folder: Path, name: str = "refund_desk") -> Session:
+    project = load_project(EXAMPLES / name, "demo")
+    result = prerun.check(project)
+    prerun._write_acknowledged(folder, [{"rule": r["rule"], "call": r["call"]} for r in result.refused])
+    prerun.accept(result, folder, "a test")
+    return Session(project, folder)
+
+
+def test_two_starts_at_once_make_one_run(tmp_path: Path, monkeypatch: Any) -> None:
+    session = accepted_desk(tmp_path)
+    import chaperone.web as web
+    started, made = [], web.Run
+
+    def slow(*arguments: Any) -> Any:                        # between the look at what is running and the start
+        time.sleep(0.3)
+        return made(*arguments)
+    monkeypatch.setattr(web, "Run", slow)
+    starts = [threading.Thread(target=lambda: started.append(session.start("refund"))) for _ in range(4)]
+    [one.start() for one in starts]
+    [one.join() for one in starts]
+    assert sorted(started) == ["", *["refund is already running."] * 3]
+    session.stop("refund")
+    session.runs["refund"]["thread"].join(5)
+    ids = {json.loads(line)["run"] for line in (tmp_path / "access.jsonl").read_text().splitlines()}
+    assert ids == {session.runs["refund"]["run"].id}
+    session.server.server_close()
+
+
+def test_a_run_whose_program_failed_is_said_and_the_page_still_answers(tmp_path: Path) -> None:
+    session = accepted_desk(tmp_path)
+    (tmp_path / "access.jsonl").mkdir()
+    assert session.start("refund") == ""
+    session.runs["refund"]["thread"].join(5)
+    body = render(session, "talk")
+    assert "stopped on an error in RECEIVE (program_failed)" in body and "the program failed: IsADirectoryError" in body
+    session.runs["refund"]["outcome"] = None                 # a thread that ended with no outcome at all
+    assert "the program failed" in render(session, "talk") and render(session, "log")
+    session.server.server_close()
+
+
+def test_the_pane_has_the_calls_that_were_made(tmp_path: Path) -> None:
+    from tests.test_choice import CHECK, GOOD_PAY, call, play
+    run, _, _ = play(tmp_path, [CHECK, call("pay", amount=1, account="9999"), GOOD_PAY, "no call", call("delete")])
+    session = accepted_desk(tmp_path / "state_of_page", "share_notes")
+    session.project = run.project
+    session.tools, session.runs = {}, {"flow": {"run": run, "outcome": None, "thread": threading.Thread()}}
+    from chaperone.web import _side
+    pane = _side(session).split("<h2>Calls made</h2>")[1]
+    made = dict(re.findall(r'<span class="mono">([\w.]+)</span><span>(\d+)</span>', pane))
+    assert made["pay"] == "1" and made["check"] == "1" and made["llm.choose"] == "6" == str(sum(e["event"] == "calling" and e["call"] == "llm.choose" for e in run.events))
+    assert {e["call"] for e in run.log if e.get("error", {}).get("type") in ("invalid_choice", "invalid_tool")} == {"call_one_of"}
+    session.server.server_close()
+
+
+def test_half_a_character_is_displayed_and_the_page_still_answers(open_session) -> None:
+    session, visitor = open_session("share_notes")
+    visitor.enter()
+    session.page.show({"text": "half \ud800"}, {}, None)
+    status, body, _ = visitor.request("/")
+    assert status == 200 and "half \\ud800" in body and visitor.request("/state")[0] == 200
+
+
+def test_a_port_in_use_is_said(tmp_path: Path) -> None:
+    import socket
+    with socket.create_server(("127.0.0.1", 0)) as taken, pytest.raises(Problem, match="Address already in use"):
+        Session(load_project(EXAMPLES / "share_notes", "demo"), tmp_path, port=taken.getsockname()[1])
+
+
+# ---- approving on the page --------------------------------------------------------------------------------------------
+
+@pytest.fixture(params=["standard library", pytest.param("FastAPI", marks=pytest.mark.skipif(not LIVE, reason="FastAPI, uvicorn or websockets is not installed"))])
+def approving(tmp_path: Path, request: pytest.FixtureRequest):
+    """A project whose page approves, on both servers."""
+    sessions = []
+
+    def make(name: str, *edits: tuple[str, str, str], on_page: bool = True, state: str = "state") -> tuple[Session, Visitor]:
+        folder = copy_of(tmp_path / f"p{len(sessions)}", name, *edits)
+        session = Session(load_project(folder, "demo"), tmp_path / state, live=request.param == "FastAPI", approve_on_page=on_page)
+        threading.Thread(target=session.serve_forever, daemon=True).start()
+        sessions.append(session)
+        for _ in range(100):
+            try:
+                Visitor(session).request("/")
+                break
+            except OSError:
+                time.sleep(0.05)
+        visitor = Visitor(session)
+        visitor.enter()
+        return session, visitor
+    yield make
+    for session in sessions:
+        session.close()
+
+
+def approval(body: str) -> dict[str, str]:
+    """The fields of the approvals box that are there before anything is clicked."""
+    box = body[body.index('action="/approve"'):]
+    return {"result": re.search(r'name="result" value="([^"]+)"', box).group(1), "by": re.search(r'name="by" value="([^"]*)"', box).group(1)}
+
+
+def test_one_click_approves_one_more_starts_a_workflow_and_nothing_is_typed(approving) -> None:
+    """The desk has three workflows, so an approval starts none of them. With one, it does: see share_notes, below."""
+    session, visitor = approving("refund_desk")
+    body = visitor.request("/")[1]
+    assert "Approvals required" in body and "Last approval: none." in body and 'name="item"' not in body
+    assert "refund.AGENT: fetch_web" in body and "NO_CONFIDENTIAL_OUT" in body and "an argument may carry CONFIDENTIAL" in body
+    buttons = re.findall(r'<button class="btn[^"]*" name="choice" value="(\w+)">([^<]+)</button>', body)
+    assert buttons[0] == ("forbid", "Keep it forbidden")                # the first is also what the Enter key presses
+    assert buttons[1][0] == "permit" and "required" not in body[body.index('action="/approve"'):body.index("</form>", body.index('action="/approve"'))]
+    visitor.request("/approve", {**approval(body), "choice": "forbid"})
+    assert session.running() == [] and "Approvals required" not in visitor.request("/")[1]
+    visitor.request("/start", {"workflow": "refund"})
+    body = visitor.wait_for('name="item"')
+    assert session.running() == ["refund"]
+    entry, = prerun.accepted(session.state)
+    assert entry["by"] == "unnamed" and prerun.how_accepted(entry) == "on the page: every possible violation kept forbidden"
+    assert set(prerun.acknowledged(session.state)) == {("NO_CONFIDENTIAL_OUT", "refund.AGENT: fetch_web")} and not any(e.get("user") for e in session.project.exceptions)
+    visitor.request("/answer", {"element": element_id(body), "item": "0", "act": "send"})
+    session.runs["refund"]["thread"].join(15)
+    assert session.runs["refund"]["outcome"].state == "DONE"
+
+
+def test_permit_everything_leaves_no_call_that_a_rule_could_refuse(approving) -> None:
+    """Every call that a rule could refuse in some run: those no exception permits, and those only with labels."""
+    session, visitor = approving("refund_desk")
+    visitor.request("/approve", {**approval(visitor.request("/")[1]), "choice": "permit"})
+    result, acceptance = session.result()
+    assert result.refused == result.with_labels == [] and prerun.how_accepted(acceptance) == "on the page: everything permitted"
+    added = {e["rule"]: e["except"] for e in session.project.exceptions if e.get("user")}
+    assert added == {"NOTHING_LEAVES_NETWORK": {"call": ["bank_pay", "fetch_web", "make_receipt"]}, "NO_UNTRUSTED_DATA_TO_OUTPUT": {"call": ["bank_pay", "fetch_web"]},
+                     "NO_DESTRUCTIVE_ACTIONS": {"call": ["bank_pay", "fetch_web"]}, "NO_PERSONAL_DATA_OUTPUT": {"call": ["bank_pay", "fetch_web"]},
+                     "NO_CONFIDENTIAL_OUT": {"call": ["bank_pay", "fetch_web", "make_receipt"]}}
+    again = load_project(session.project.folder, "demo")                                  # a later start has them, and asks nothing
+    add_user_exceptions(again, prerun.user_exceptions_file(session.state))
+    assert prerun.acceptance_of(prerun.check(again), session.state)
+    assert "5 exceptions approved by the user are in force" in visitor.request("/")[1]     # said on the conversation, as long as it is so
+
+
+def test_permit_all_is_there_only_when_the_project_offers_it(approving) -> None:
+    session, visitor = approving("share_notes")
+    body = visitor.request("/")[1]
+    assert 'value="permit">Permit' not in body
+    assert "Nothing was recorded" in visitor.request("/approve", {**approval(body), "choice": "permit"})[1]
+    assert prerun.accepted(session.state) == [] and not prerun.user_exceptions_file(session.state).exists()
+
+
+def test_each_possible_violation_can_be_answered_by_itself(approving) -> None:
+    session, visitor = approving("share_notes")
+    body = visitor.request("/")[1]
+    assert "Keep all 2 forbidden, and start share_summary" in body
+    some = {**approval(body), "choice": "each", "by": "sam <b>", "rule:NO_UNTRUSTED_DATA_TO_OUTPUT": "permit"}
+    assert "Nothing was recorded" in visitor.request("/approve", some)[1]                  # one has no answer
+    assert "Nothing was recorded" in visitor.request("/approve", {**some, "rule:NO_PERSONAL_DATA_OUTPUT": "maybe"})[1]
+    assert prerun.accepted(session.state) == [] and session.runs == {}
+    visitor.request("/approve", {**some, "rule:NO_PERSONAL_DATA_OUTPUT": "forbid"})
+    assert "share_summary" in session.runs                                                 # its one workflow was started
+    assert [e["rule"] for e in session.project.exceptions if e.get("user")] == ["NO_UNTRUSTED_DATA_TO_OUTPUT"]
+    assert list(prerun.acknowledged(session.state)) == [("NO_PERSONAL_DATA_OUTPUT", "share_summary.MAIN: mail.send.message")]
+    assert "sam &lt;b&gt;" in visitor.request("/check")[1] and "sam <b>" not in visitor.request("/check")[1]
+
+
+def test_only_what_was_displayed_is_approved(approving) -> None:
+    """The result, or what is asked of it, changed after the page was drawn."""
+    session, visitor = approving("share_notes")
+    shown = approval(visitor.request("/")[1])
+    assert "Nothing was recorded" in visitor.request("/approve", {**shown, "result": "x", "choice": "forbid"})[1]
+    prerun._write_acknowledged(session.state, [{"rule": "NO_PERSONAL_DATA_OUTPUT", "call": "share_summary.MAIN: mail.send.message"}])     # not in the fingerprint
+    assert "changed after this page was drawn" in visitor.request("/approve", {**shown, "choice": "forbid"})[1]
+    session.project.exceptions.pop()
+    assert "changed after this page was drawn" in visitor.request("/approve", {**approval(visitor.request("/")[1]), "result": shown["result"], "choice": "forbid"})[1]
+    assert prerun.accepted(session.state) == []
+    assert visitor.request("/approve", {**shown, "choice": "forbid"}, token=False)[0] == 403
+    assert Visitor(session).request("/approve", {**shown, "choice": "forbid"})[0] == 403
+
+
+def test_an_approval_is_withdrawn_and_given_again_and_its_record_is_kept(approving) -> None:
+    session, visitor = approving("refund_desk")
+    visitor.request("/approve", {**approval(visitor.request("/")[1]), "choice": "permit", "by": "sam"})
+    visitor.request("/start", {"workflow": "refund"})
+    visitor.wait_for('name="item"')
+    assert "is running" in visitor.request("/withdraw", {})[1] and session.result()[1]       # not while a run is in progress
+    session.stop("refund")
+    session.runs["refund"]["thread"].join(10)
+    assert "Withdraw this approval" in visitor.request("/check")[1]
+    body = visitor.request("/withdraw", {})[1]
+    assert "Approvals required" in body and "Last approval: by sam, " in body and "withdrawn" in body and approval(body)["by"] == "sam"
+    assert not any(e.get("user") for e in session.project.exceptions) and not prerun.user_exceptions_file(session.state).exists()
+    assert session.result()[1] is None and "Approvals required" in session.start("refund")
+    visitor.request("/approve", {**approval(body), "choice": "forbid"})
+    visitor.request("/start", {"workflow": "refund"})
+    assert [bool(e.get("withdrawn")) for e in prerun.accepted(session.state)] == [True, False]
+    body = visitor.wait_for('name="item"')                                                 # each run is under the approval it had
+    said = [body.index(f'<div class="marker">{text}') for text in ("Approved on the page: everything permitted.", "The approval was withdrawn.",
+                                                                  "Approved on the page: every possible violation kept forbidden.")]
+    assert said == sorted(said)
+    assert session.result()[1]["by"] == "sam"                                             # the name was filled in, and can be changed
+
+
+def test_two_approvals_at_once_are_one(approving) -> None:
+    session, visitor = approving("refund_desk")
+    shown, said = approval(visitor.request("/")[1]), []
+    both = [threading.Thread(target=lambda choice=choice: said.append(session.approve({**{k: [v] for k, v in shown.items()}, "choice": [choice]}))) for choice in ("permit", "forbid")]
+    [one.start() for one in both]
+    [one.join() for one in both]
+    assert len(prerun.accepted(session.state)) == 1 and sorted(bool(s) for s in said) == [False, True]
+
+
+def test_starting_from_nothing_forgets_every_approval(approving) -> None:
+    session, visitor = approving("refund_desk")
+    for choice, file in (("permit", prerun.user_exceptions_file(session.state)), ("forbid", prerun.acknowledged_file(session.state))):
+        visitor.request("/approve", {**approval(visitor.request("/")[1]), "choice": choice})
+        assert file.exists()
+        visitor.request("/start", {"workflow": "refund"})
+        visitor.wait_for('name="item"')
+        session.stop("refund")
+        session.runs["refund"]["thread"].join(10)
+        visitor.request("/reset", {"sure": "yes"})
+        assert not file.exists() and not any(e.get("user") for e in session.project.exceptions) and "Last approval: none." in visitor.request("/")[1]
+
+
+def test_a_changed_project_is_approved_again_and_says_what_is_newest(approving) -> None:
+    session, visitor = approving("share_notes")
+    visitor.request("/approve", {**approval(visitor.request("/")[1]), "choice": "forbid", "by": "sam"})
+    changed, visitor = approving("share_notes", ("exceptions.yaml", "exceptions:\n", "exceptions:\n  - {id: MORE_EX, rule: NOTHING_LEAVES_NETWORK, except: {call: [notes.search]}}\n"))
+    body = visitor.request("/")[1]
+    assert "Approvals required" in body and "Last approval: by sam, " in body and "The result is another one now." in body
+    assert "The newest file of the project" in body and ("exceptions.yaml" in body)
+
+
+def test_the_warnings_are_in_the_box_and_every_rule_is_one_click_down(approving) -> None:
+    session, visitor = approving("share_notes", ("setups/demo.yaml", "modules:\n", "modules:\n  nothing.*: {facts: {OUTPUT: false}}\n"))
+    body = visitor.request("/")[1]
+    box = body[body.index("Approvals required"):]
+    assert "<summary>1 warning: 1 possible mistake.</summary>" in box and "POSSIBLE MISTAKE" in box and "To fix it:" in box     # closed until it is opened
+    assert "1 warning: 1 possible mistake." in visitor.request("/check")[1]
+    for rule in session.project.rules:
+        assert f'RULE ' in box and rule["id"] in box and prerun._flow(rule["never"]).replace(">", "&gt;") in box
+    for exception in session.project.exceptions:
+        assert exception["id"] in box
+
+
+def test_a_page_that_does_not_approve_says_where_it_is_done(approving) -> None:
+    session, visitor = approving("refund_desk", on_page=False)
+    body = visitor.request("/")[1]
+    assert 'action="/approve"' not in body and visitor.request("/approve", {"choice": "forbid"})[0] == 404 and visitor.request("/withdraw", {})[0] == 404
+    assert "at the terminal" in session.start("refund") and "stop the program and start it again" in visitor.request("/check")[1]
+
+
+@pytest.mark.parametrize("project, more, page", [("refund_desk", [], True), ("share_notes", ["--approve", "page"], True),
+                                                 ("share_notes", [], False), ("refund_desk", ["--approve", "terminal"], False)])
+def test_run_asks_where_the_project_or_the_command_says_and_prints_no_question_for_the_page(tmp_path: Path, project: str, more: list[str], page: bool) -> None:
+    """The old page (--old-page). Without it, `run` serves the page in four steps: tests/test_simple_refund.py."""
+    import subprocess
+    import sys
+    command = [sys.executable, "-B", "-m", "chaperone", "run", str(EXAMPLES / project), "--defaults-only", "--state", str(tmp_path), "--old-page", *more]
+    program = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=EXAMPLES.parent)
+    try:
+        lines = []
+        for line in program.stdout:
+            lines.append(line.rstrip())
+            if line.startswith(("Ctrl-C", "NOT STARTED")):
+                break
+    finally:
+        program.terminate()
+        program.wait(10)
+        program.stdout.close()
+    said = "\n".join(lines)
+    assert ("The result of the pre-run check is accepted on that page, before any run starts." in said) is page is (lines[-1] == "Ctrl-C stops it.")
+    assert ("RULE 1 of" in said) is (lines[-1] == "NOT STARTED.") is not page
+    assert not page or len(lines) <= 7                                                        # what a video of it would show

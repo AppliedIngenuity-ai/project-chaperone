@@ -100,7 +100,7 @@ def calendar_mark_delivered(ctx, entry, link, shipper, subject, title, minutes, 
 def calendar_flag_unconfirmed(ctx, today, scheduled_title, title, days, note):
     """Changes each entry of a delivery to come whose day is more than `days` days before `today`: no notice said the
     parcel was delivered. Its title's first words, `scheduled_title`, become `title`, and `note` becomes the first
-    line of its description. It states what was received, not what happened to the parcel. Returns how many."""
+    line of its description. The flag states what was received, not what happened to the parcel. Returns how many."""
     limit = datetime.date.fromisoformat(today) - datetime.timedelta(days=days)
     changed = 0
     for key, made in ctx.entries().items():

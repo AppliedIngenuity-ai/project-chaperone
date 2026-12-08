@@ -8,8 +8,9 @@ The file names a configuration file by its path from the folder the command runs
       tools: {MAILBOX: {client: {days: 7}}}
 
 When the loader reads a file the layer names, a mapping is merged key by key and any other value (text, a number, a
-list) replaces the shipped one whole. A key the shipped file does not have changes nothing and is said. Rules files,
-exceptions files and the state folder's files are read without the layer: a change to one of them is said, not made.
+list) replaces the shipped one whole. A key the shipped file does not have changes nothing and gives a warning. Rules
+files, exceptions files and the state folder's files are read without the layer: a change to one of them gives a
+warning and is not made.
 Only files a run reads are changed; the layer opens no other file.
 """
 
@@ -47,7 +48,7 @@ class Layer:
         written, changes = self.entries[target]
         self.used.add(target)
         if not layered:
-            self.warn(f"WARNING {self.file}:{_line(self, written)}: {written} is a rules, exceptions or state file, which "
+            self.warn(f"WARNING {self.file}:{_line(self, written)}: {written} is a rules, exceptions, state or start file, which "
                       f"{self.file} does not change; nothing changed.")
             return value
         if not isinstance(value, dict) or not isinstance(changes, dict):
@@ -72,7 +73,7 @@ class Layer:
             self.changed[(written, dotted)] = how
 
     def report(self) -> list[str]:
-        """What the layer changed since the last report, and what it could not: a line, then a line for each."""
+        """What the layer changed since the last report (a heading line, then one line per change), then its warnings."""
         lines, new = [], sorted(k for k in self.changed if k not in self._reported)
         if new:
             lines.append(f"Configuration: {len(new)} setting{'' if len(new) == 1 else 's'} changed by {self.file}:")
@@ -83,7 +84,7 @@ class Layer:
         return lines
 
     def unused(self) -> list[str]:
-        """The files the layer names that this run did not read: said once the run has read what it reads."""
+        """The files the layer names that this run did not read. Call it once the run has read its files."""
         return [f"NOTE {self.file}: {written} was not read by this run; nothing in it changed."
                 for target, (written, _) in self.entries.items() if target not in self.used]
 
@@ -94,7 +95,7 @@ def _line(layer: Layer, written: str) -> int | None:
 
 def read_layer(file: str | Path) -> Layer:
     """The layer in `file`: a mapping of configuration files' paths to the changes for each. A path that names no file
-    is said, and changes nothing."""
+    gives a warning and changes nothing."""
     data = yaml_lines.load_yaml(file, layered=False)
     if not isinstance(data, dict):
         raise ConfigError([ConfigIssue(str(file), None, "expected a mapping: a configuration file's path, then the keys "

@@ -1,4 +1,5 @@
-"""Mail from a folder of saved messages (.eml files), instead of a mailbox.
+"""Mail from a folder of saved messages (.eml files), instead of a mailbox. No client `kind` in a setup uses it;
+the tests call `connect_to_folder` directly.
 
 For trying a system on real messages without giving it any access to a mail
 account: save or export a few messages into a folder, and point the reader at
@@ -52,7 +53,7 @@ def connect_to_folder(folder: Path | str) -> Callable[[], FakeImap]:
             raw = path.read_bytes()
             name = path.stem.replace(" ", "_")
             if name in messages:
-                raise FolderProblem(f"{folder}: two files would be one message, {name}: rename one")
+                raise FolderProblem(f"{folder}: two files give the same message name, {name}. Rename one of them.")
             messages[name] = (_received(raw, path.name), raw)
         return FakeImap(messages)
 

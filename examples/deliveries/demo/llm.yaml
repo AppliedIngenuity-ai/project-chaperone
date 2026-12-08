@@ -1,6 +1,6 @@
 classify:
   each_call: [scheduled, scheduled, other, delivered]
-copy_values:                # for messages 1, 2 and 4; the second states no day
+copy_values:                # for messages 1, 2 and 4; message 2 states no day
   each_call:
     - {tracking_number: 1Z999AA10123456784, date: "11/12/2026", from_time: "1:15 PM", to_time: "5:15 PM", shipper: Example Outfitters}
     - {tracking_number: 1Z999AA10123456785, date: delayed}

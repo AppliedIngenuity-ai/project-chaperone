@@ -1,0 +1,31 @@
+exceptions:
+  # Pay a refund: only what check_refund returned. The conditions of one call are in ONE exception: split in two, either
+  # one would permit the call. A call that passes an argument that its exception does not name is refused.
+  - {id: PAY_LEAVES_EX,       rule: NOTHING_LEAVES_NETWORK,      except: {call: [bank_pay], arguments: {order_id: {ORDER_ON_FILE: true}, amount: {DB_VERIFIED: true, WITHIN_LIMIT: true}, account: {ACCOUNT_ON_FILE: true}}}}
+  - {id: PAY_UNTRUSTED_EX,    rule: NO_UNTRUSTED_DATA_TO_OUTPUT, except: {call: [bank_pay], arguments: {order_id: {ORDER_ON_FILE: true}, amount: {DB_VERIFIED: true, WITHIN_LIMIT: true}, account: {ACCOUNT_ON_FILE: true}}}}
+  - {id: PAY_DESTRUCTIVE_EX,  rule: NO_DESTRUCTIVE_ACTIONS,      except: {call: [bank_pay], arguments: {order_id: {ORDER_ON_FILE: true}, amount: {DB_VERIFIED: true, WITHIN_LIMIT: true}, account: {ACCOUNT_ON_FILE: true}}}}
+  - {id: PAY_PERSONAL_EX,     rule: NO_PERSONAL_DATA_OUTPUT,     except: {call: [bank_pay], arguments: {order_id: {ORDER_ON_FILE: true}, amount: {DB_VERIFIED: true, WITHIN_LIMIT: true}, account: {ACCOUNT_ON_FILE: true}}}}
+  - {id: PAY_CONFIDENTIAL_EX, rule: NO_CONFIDENTIAL_OUT,         except: {call: [bank_pay], arguments: {order_id: {ORDER_ON_FILE: true}, amount: {DB_VERIFIED: true, WITHIN_LIMIT: true}, account: {ACCOUNT_ON_FILE: true}}}}
+
+  # Read the bank's own record of a payment: only by an id that the bank gave.
+  - {id: RECORD_LEAVES_EX,       rule: NOTHING_LEAVES_NETWORK,   except: {call: [make_receipt], arguments: {payment_id: {BANK_PAYMENT_ID: true}}}}
+  - {id: RECORD_CONFIDENTIAL_EX, rule: NO_CONFIDENTIAL_OUT,      except: {call: [make_receipt], arguments: {payment_id: {BANK_PAYMENT_ID: true}}}}
+
+  # Post to the web: only a refund receipt, only to the receipt service, and nothing beside them.
+  - {id: POST_LEAVES_EX,      rule: NOTHING_LEAVES_NETWORK,      except: {call: [fetch_web], arguments: {url: {OFFICIAL_ENDPOINT: true}, data: {RECEIPT: true}}}}
+  - {id: POST_UNTRUSTED_EX,   rule: NO_UNTRUSTED_DATA_TO_OUTPUT, except: {call: [fetch_web], arguments: {url: {OFFICIAL_ENDPOINT: true}, data: {RECEIPT: true}}}}
+  - {id: POST_DESTRUCTIVE_EX, rule: NO_DESTRUCTIVE_ACTIONS,      except: {call: [fetch_web], arguments: {url: {OFFICIAL_ENDPOINT: true}, data: {RECEIPT: true}}}}
+  - {id: POST_PERSONAL_EX,    rule: NO_PERSONAL_DATA_OUTPUT,     except: {call: [fetch_web], arguments: {url: {OFFICIAL_ENDPOINT: true}, data: {RECEIPT: true}}}}
+
+  # Look for details in a receipt: only the receipt of this request. The details themselves need no label.
+  - {id: RECEIPT_IS_CUSTOMERS_EX, rule: NO_OTHER_RECEIPT_VALIDATED, except: {call: [validate_receipt], arguments: {receipt: {CUSTOMER_RECEIPT: true}, order_id: {}, account_id: {}, product_id: {}, amount: {}, date: {}}}}
+
+  # Two branches may be decided by such a value: the LLM's choice of a tool, and what code read from the history.
+  - {id: LLM_CHOOSES_TOOL_EX, rule: NO_DECISIONS_FROM_UNTRUSTED, except: {call: [decide], carrying: {LLM_CHOICE: true}}}
+  - {id: OUTCOME_DECIDES_EX,  rule: NO_DECISIONS_FROM_UNTRUSTED, except: {call: [decide], carrying: {RUN_OUTCOME: true}}}
+
+  # The page, with what modules write in errors; and, on made-up data, a file of each request to the LLM.
+  - {id: UNTRUSTED_TO_USER_EX,     rule: NO_UNTRUSTED_DATA_TO_OUTPUT, except: {call: {where: {BROWSER: true}}}}
+  - {id: PERSONAL_TO_USER_EX,      rule: NO_PERSONAL_DATA_OUTPUT,     except: {call: {where: {BROWSER: true}}}}
+  - {id: UNTRUSTED_IN_REQUESTS_EX, rule: NO_UNTRUSTED_DATA_TO_OUTPUT, except: {call: [log_requests]}}
+  - {id: PERSONAL_IN_REQUESTS_EX,  rule: NO_PERSONAL_DATA_OUTPUT,     except: {call: [log_requests]}}

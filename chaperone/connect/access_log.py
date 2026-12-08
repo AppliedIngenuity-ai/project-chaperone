@@ -18,14 +18,11 @@ class AccessLog:
         self.path = Path(path) if path else None
         self.clock = clock
         self.entries: list[dict[str, Any]] = []          # kept in memory too, for tests and for a run's summary
-        self.mirror: Callable[[dict[str, Any]], None] | None = None   # told of every entry, for a journal that holds everything
 
     def record(self, service: str, call: str, **outline: Any) -> None:
         entry = {"at": round(self.clock(), 3), "service": service, "call": call, **outline}
-        if self.path:                                    # first: a line that cannot be written is said nowhere else
+        if self.path:                                    # file first: if the write fails, memory does not keep the entry
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(entry, sort_keys=True) + "\n")
         self.entries.append(entry)
-        if self.mirror is not None:
-            self.mirror(entry)

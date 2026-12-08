@@ -17,7 +17,7 @@ and keeps the id, title, authors, categories, dates and abstract of each. Standa
   record changed since DATE and keeps those whose first version is dated on or after DATE. A paper submitted since
   DATE is among them; so are older papers revised since, which are left out.
 - Run again without `--since`: it asks for the records changed since the last fetch (the day is kept in the
-  database), adds new papers and replaces changed ones. The first `--since` stays in force.
+  database), adds new papers and replaces changed ones. The earliest `--since` given stays in force.
 - A paper's date is the day of its first version (UTC), read from the feed's format `arXivRaw`, which lists every
   version. (The feed's other format has a field `created`, which for a revised paper is the day of its latest
   version, as for 2504.06438.) Its source is its address at arxiv.org.
@@ -125,7 +125,7 @@ def main(argv=None) -> int:
     since = args.since or kept.get("since")
     if not since:
         parser.error("the first fetch needs --since DATE (year-month-day)")
-    datetime.date.fromisoformat(since)                        # refuses a day that is not one
+    datetime.date.fromisoformat(since)                        # raises on an invalid date
     if kept.get("since") and args.since and args.since < kept["since"]:
         kept.pop("changed_through", None)                     # an earlier day than before: everything is asked for again
     start = kept.get("changed_through") or since              # the feed is asked by the day a record changed

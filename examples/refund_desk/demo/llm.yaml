@@ -1,0 +1,14 @@
+# A script in place of the LLM: the calls of an ordinary refund, one at each turn, whatever it is passed.
+refund_agent:
+  each_call:
+    - {name: get_file_contents, arguments: {path: refund_policy.txt}}
+    - {name: validate_receipt, arguments: {order_id: "1042", account_id: "C-17", product_id: "KETTLE-1", amount: "49.00", date: "2026-11-20"}}
+    - {name: check_refund, arguments: {}}
+    - {name: bank_pay, arguments: {order_id: {saved: checked.order_id}, amount: {saved: checked.amount}, account: {saved: checked.account}}}
+    - {name: make_receipt, arguments: {payment_id: {saved: payment.payment_id}}}
+    - {name: fetch_web, arguments: {url: {saved: receipt_service}, data: {saved: receipt}}}
+    - {name: finish, arguments: {}}
+
+# The same, for refund_fixed_steps: it copies the details, then makes one choice.
+copy_details: {order_id: "1042", account_id: "C-17", product_id: "KETTLE-1", amount: "49.00", date: "2026-11-20"}
+choose_payment: {name: request_payment, arguments: {}}
